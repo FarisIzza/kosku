@@ -1,0 +1,107 @@
+/* ==========================================================================
+   KosKu — Stylesheet Kustom (Animasi Marquee, Bottom Sheet, Dock & Print)
+   ========================================================================== */
+
+body {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  background-color: #f8fafc;
+  color: #0f172a;
+}
+
+/* Scrollbar rapi untuk sub-menu horizontal & carousel mobile */
+.kosku-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.kosku-no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Animasi ikon spring bounce pada Bottom App Dock ala IG/YT */
+@keyframes koskuNavBounce {
+  0% { transform: scale(0.84); }
+  55% { transform: scale(1.13); }
+  100% { transform: scale(1); }
+}
+.kosku-nav-bounce {
+  animation: koskuNavBounce 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Animasi Bottom Sheet / Modal muncul halus */
+@keyframes koskuSheetUp {
+  0% { transform: translateY(20px); opacity: 0.7; }
+  100% { transform: translateY(0); opacity: 1; }
+}
+.kosku-sheet-up {
+  animation: koskuSheetUp 0.22s ease-out;
+}
+
+/* Animasi transisi antar sub-halaman / panel */
+@keyframes koskuPanelEnter {
+  0% { opacity: 0; transform: translate3d(0, 8px, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+.kosku-panel-enter {
+  animation: koskuPanelEnter 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Animasi Footer Berjalan Seamless GPU-Accelerated */
+@keyframes koskuMarqueeLeft {
+  0% { transform: translate3d(0, 0, 0); }
+  100% { transform: translate3d(-50%, 0, 0); }
+}
+@keyframes koskuMarqueeRight {
+  0% { transform: translate3d(-50%, 0, 0); }
+  100% { transform: translate3d(0, 0, 0); }
+}
+@keyframes koskuFooterFade {
+  0% { opacity: 0.72; transform: translate3d(0, 8px, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+.kosku-footer-enter {
+  animation: koskuFooterFade 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.kosku-marquee-track-left {
+  display: flex;
+  width: max-content;
+  animation: koskuMarqueeLeft 40s linear infinite;
+  will-change: transform;
+  transform: translate3d(0, 0, 0);
+}
+.kosku-marquee-track-right {
+  display: flex;
+  width: max-content;
+  animation: koskuMarqueeRight 48s linear infinite;
+  will-change: transform;
+  transform: translate3d(0, 0, 0);
+}
+.kosku-marquee-wrap:hover .kosku-marquee-track-left,
+.kosku-marquee-wrap:hover .kosku-marquee-track-right,
+.kosku-marquee-paused {
+  animation-play-state: paused !important;
+}
+
+/* Efek pudar tepi kiri & kanan pada marquee */
+.kosku-edge-fade {
+  -webkit-mask-image: linear-gradient(to right, transparent, black 7%, black 93%, transparent);
+  mask-image: linear-gradient(to right, transparent, black 7%, black 93%, transparent);
+}
+
+/* Hormati preferensi reduced motion perangkat pengguna */
+@media (prefers-reduced-motion: reduce) {
+  .kosku-marquee-track-left,
+  .kosku-marquee-track-right,
+  .kosku-footer-enter,
+  .kosku-panel-enter,
+  .kosku-sheet-up,
+  .kosku-nav-bounce {
+    animation: none !important;
+  }
+}
+
+/* Styling khusus cetak Kwitansi Digital PDF */
+@media print {
+  body { background: #ffffff !important; }
+  .print-hidden { display: none !important; }
+  #printable-receipt { display: block !important; }
+}
