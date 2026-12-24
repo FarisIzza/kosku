@@ -24,8 +24,112 @@
     };
   </script>
 
-  <!-- Stylesheet Terpisah: Animasi Marquee, Dock, Bottom Sheet & Print -->
-  <link rel="stylesheet" href="css/style.css" />
+  <!-- Custom CSS: Animasi Halus Marquee Kotak Hitam, Bottom Sheet, Dock & Print -->
+  <style>
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+    }
+
+    /* Scrollbar rapi untuk sub-menu horizontal & carousel mobile */
+    .kosku-no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .kosku-no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    /* Animasi ikon spring bounce pada Bottom App Dock ala IG/YT */
+    @keyframes koskuNavBounce {
+      0% { transform: scale(0.84); }
+      55% { transform: scale(1.13); }
+      100% { transform: scale(1); }
+    }
+    .kosku-nav-bounce {
+      animation: koskuNavBounce 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* Animasi Bottom Sheet / Modal muncul halus */
+    @keyframes koskuSheetUp {
+      0% { transform: translateY(20px); opacity: 0.7; }
+      100% { transform: translateY(0); opacity: 1; }
+    }
+    .kosku-sheet-up {
+      animation: koskuSheetUp 0.22s ease-out;
+    }
+
+    /* Animasi transisi antar sub-halaman / panel */
+    @keyframes koskuPanelEnter {
+      0% { opacity: 0; transform: translate3d(0, 8px, 0); }
+      100% { opacity: 1; transform: translate3d(0, 0, 0); }
+    }
+    .kosku-panel-enter {
+      animation: koskuPanelEnter 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* Animasi Footer Berjalan Seamless GPU-Accelerated */
+    @keyframes koskuMarqueeLeft {
+      0% { transform: translate3d(0, 0, 0); }
+      100% { transform: translate3d(-50%, 0, 0); }
+    }
+    @keyframes koskuMarqueeRight {
+      0% { transform: translate3d(-50%, 0, 0); }
+      100% { transform: translate3d(0, 0, 0); }
+    }
+    @keyframes koskuFooterFade {
+      0% { opacity: 0.72; transform: translate3d(0, 8px, 0); }
+      100% { opacity: 1; transform: translate3d(0, 0, 0); }
+    }
+    .kosku-footer-enter {
+      animation: koskuFooterFade 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .kosku-marquee-track-left {
+      display: flex;
+      width: max-content;
+      animation: koskuMarqueeLeft 40s linear infinite;
+      will-change: transform;
+      transform: translate3d(0, 0, 0);
+    }
+    .kosku-marquee-track-right {
+      display: flex;
+      width: max-content;
+      animation: koskuMarqueeRight 48s linear infinite;
+      will-change: transform;
+      transform: translate3d(0, 0, 0);
+    }
+    .kosku-marquee-wrap:hover .kosku-marquee-track-left,
+    .kosku-marquee-wrap:hover .kosku-marquee-track-right,
+    .kosku-marquee-paused {
+      animation-play-state: paused !important;
+    }
+
+    /* Efek pudar tepi kiri & kanan pada marquee */
+    .kosku-edge-fade {
+      -webkit-mask-image: linear-gradient(to right, transparent, black 7%, black 93%, transparent);
+      mask-image: linear-gradient(to right, transparent, black 7%, black 93%, transparent);
+    }
+
+    /* Hormati preferensi reduced motion perangkat pengguna */
+    @media (prefers-reduced-motion: reduce) {
+      .kosku-marquee-track-left,
+      .kosku-marquee-track-right,
+      .kosku-footer-enter,
+      .kosku-panel-enter,
+      .kosku-sheet-up,
+      .kosku-nav-bounce {
+        animation: none !important;
+      }
+    }
+
+    /* Styling khusus cetak Kwitansi Digital PDF */
+    @media print {
+      body { background: #ffffff !important; }
+      .print-hidden { display: none !important; }
+      #printable-receipt { display: block !important; }
+    }
+  </style>
 </head>
 <body class="antialiased overflow-x-clip">
   <!-- Kontainer Toast Notifikasi -->
@@ -68,13 +172,2830 @@
   <!-- Area Khusus Cetak Kwitansi Digital (PDF) -->
   <div id="printable-receipt" class="hidden p-8 bg-white text-slate-900"></div>
 
-  <!-- Pemuatan Modul JavaScript Secara Berurutan (Kompatibel Langsung file://) -->
-  <script src="js/utils.js"></script>
-  <script src="js/icons.js"></script>
-  <script src="js/data.js"></script>
-  <script src="js/components.js"></script>
-  <script src="js/views.js"></script>
-  <script src="js/modals.js"></script>
-  <script src="js/actions.js"></script>
+  <!-- ========================================================================
+       JAVASCRIPT: STATE TERPUSAT, IKON INLINE SVG & SELURUH INTERAKSI KosKu
+  ========================================================================= -->
+  <script>
+    // ------------------------------------------------------------------------
+    // 1. UTILITAS DASAR & KEAMANAN RENDER HTML
+    // ------------------------------------------------------------------------
+    const padRoom = (n) => String(n).padStart(2, '0');
+    const formatRupiah = (num) => 'Rp ' + Number(num || 0).toLocaleString('id-ID');
+
+    /** Escape karakter berbahaya agar aman dimasukkan ke template HTML */
+    const escapeHtml = (val) =>
+      String(val ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+
+    /** Ambil inisial 2 huruf untuk avatar akun */
+    const getInitials = (name) => {
+      if (!name || typeof name !== 'string') return 'KK';
+      const parts = name.trim().split(/\s+/).filter(Boolean);
+      if (parts.length === 0) return 'KK';
+      if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+      return (parts[0][0] + parts[1][0]).toUpperCase();
+    };
+
+    // ------------------------------------------------------------------------
+    // 2. KOLEKSI IKON INLINE SVG (RINGAN & TANPA DEPENDENSI EKSTERNAL)
+    // ------------------------------------------------------------------------
+    const svgWrap = (inner, cls = 'w-5 h-5', extra = 'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"') =>
+      `<svg viewBox="0 0 24 24" ${extra} class="${cls}" aria-hidden="true">${inner}</svg>`;
+
+    const ICONS = {
+      home: (cls) => svgWrap('<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>', cls),
+      bed: (cls) => svgWrap('<path d="M2 20v-8a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v8"/><path d="M4 10V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v4"/><path d="M12 4v6"/><path d="M2 18h20"/>', cls),
+      info: (cls) => svgWrap('<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>', cls),
+      grid: (cls) => svgWrap('<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>', cls),
+      users: (cls) => svgWrap('<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>', cls),
+      wallet: (cls) => svgWrap('<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/>', cls),
+      lock: (cls) => svgWrap('<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>', cls),
+      wrench: (cls) => svgWrap('<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>', cls),
+      receipt: (cls) => svgWrap('<path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 17.5v-11"/>', cls),
+      bell: (cls) => svgWrap('<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>', cls),
+      calendar: (cls) => svgWrap('<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/>', cls),
+      chevronRight: (cls) => svgWrap('<path d="m9 18 6-6-6-6"/>', cls),
+      chevronDown: (cls) => svgWrap('<path d="m6 9 6 6 6-6"/>', cls),
+      message: (cls) => svgWrap('<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>', cls),
+      play: (cls) => svgWrap('<polygon points="6 3 20 12 6 21 6 3"/>', cls, 'fill="currentColor" stroke="none"'),
+      pause: (cls) => svgWrap('<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>', cls, 'fill="currentColor" stroke="none"'),
+      x: (cls) => svgWrap('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>', cls),
+      key: (cls) => svgWrap('<path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"/>', cls),
+      star: (cls) => svgWrap('<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>', cls, 'fill="currentColor" stroke="none"'),
+      search: (cls) => svgWrap('<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>', cls),
+      wifi: (cls) => svgWrap('<path d="M12 20h.01"/><path d="M2 8.82a15 15 0 0 1 20 0"/><path d="M5 12.859a10 10 0 0 1 14 0"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/>', cls),
+      car: (cls) => svgWrap('<path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/>', cls),
+      utensils: (cls) => svgWrap('<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/>', cls),
+      sun: (cls) => svgWrap('<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>', cls),
+      shield: (cls) => svgWrap('<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>', cls),
+      mapPin: (cls) => svgWrap('<path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/>', cls),
+      download: (cls) => svgWrap('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>', cls),
+      plus: (cls, sw = 2.4) => svgWrap('<path d="M5 12h14"/><path d="M12 5v14"/>', cls, `fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"`),
+      pkg: (cls) => svgWrap('<path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/>', cls),
+      upload: (cls) => svgWrap('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/>', cls),
+      qr: (cls) => svgWrap('<rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/><path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/>', cls),
+      fileText: (cls) => svgWrap('<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>', cls),
+      checkCircle: (cls) => svgWrap('<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>', cls),
+      copy: (cls) => svgWrap('<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>', cls),
+      printer: (cls) => svgWrap('<path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6"/><rect x="6" y="14" width="12" height="8" rx="1"/>', cls),
+    };
+
+    /** Ikon Bottom Dock bergaya Instagram/YouTube (outline -> filled saat aktif) */
+    function dockIconSvg(name, active) {
+      const cls = 'w-[22px] h-[22px]';
+      switch (name) {
+        case 'home':
+          return active
+            ? svgWrap('<path fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5a1 1 0 0 0-1-1h-3a1 1 0 0 0-1 1V21H4a1 1 0 0 1-1-1v-9.5Z"/>', cls, '')
+            : ICONS.home(cls);
+        case 'rooms':
+          return active
+            ? svgWrap('<path d="M2 4v16"/><path d="M2 8h18a2 2 0 0 1 2 2v10"/><path d="M2 17h20"/><rect x="6" y="10" width="14" height="7" rx="1.5" fill="currentColor" stroke="none"/><path d="M6 8v9"/>', cls, 'fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"')
+            : ICONS.bed(cls);
+        case 'info':
+          return active
+            ? svgWrap('<circle cx="12" cy="12" r="10" fill="currentColor"/><path d="M12 16v-4M12 8h.01" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round"/>', cls, '')
+            : ICONS.info(cls);
+        case 'grid':
+          return active
+            ? svgWrap('<rect width="7.5" height="7.5" x="3" y="3" rx="1.8"/><rect width="7.5" height="7.5" x="13.5" y="3" rx="1.8"/><rect width="7.5" height="7.5" x="13.5" y="13.5" rx="1.8"/><rect width="7.5" height="7.5" x="3" y="13.5" rx="1.8"/>', cls, 'fill="currentColor"')
+            : ICONS.grid(cls);
+        case 'tenants':
+          return active
+            ? svgWrap('<circle cx="9" cy="7.5" r="4"/><path d="M2 20.5c0-3.3 3.1-5.5 7-5.5s7 2.2 7 5.5v.5H2v-.5Z"/><circle cx="17.2" cy="8.5" r="3" opacity="0.75"/><path d="M17.5 14.5c2.7.3 4.5 2 4.5 4.8v1.2h-4.2c.2-2.2-.6-4.2-2.1-5.6.5-.3 1.2-.4 1.8-.4Z" opacity="0.75"/>', cls, 'fill="currentColor"')
+            : ICONS.users(cls);
+        case 'tickets':
+          return active
+            ? svgWrap('<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>', cls, 'fill="currentColor"')
+            : ICONS.wrench(cls);
+        case 'bills':
+          return active
+            ? svgWrap('<path fill="currentColor" d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M8 8h8M8 12h8M8 16h5" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"/>', cls, '')
+            : ICONS.receipt(cls);
+        case 'announcements':
+          return active
+            ? svgWrap('<path fill="currentColor" d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" fill="none"/>', cls, '')
+            : ICONS.bell(cls);
+        default:
+          return ICONS.home(cls);
+      }
+    }
+
+    // ------------------------------------------------------------------------
+    // 3. KONSTANTA, METADATA STATUS & DATA AWAL (30 KAMAR KosKu)
+    // ------------------------------------------------------------------------
+    const PUBLIC_PAGE_SIZE = 6;
+    const ADMIN_TENANT_PAGE_SIZE = 6;
+
+    const STATUS_META = {
+      Kosong: {
+        label: 'Kosong',
+        dot: 'bg-emerald-500',
+        card: 'bg-emerald-50 border-emerald-300 text-emerald-950 hover:border-emerald-500',
+        badge: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+      },
+      Lunas: {
+        label: 'Lunas',
+        dot: 'bg-sky-600',
+        card: 'bg-sky-50 border-sky-300 text-sky-950 hover:border-sky-500',
+        badge: 'bg-sky-100 text-sky-800 border-sky-200',
+      },
+      'Jatuh Tempo': {
+        label: 'JT',
+        dot: 'bg-amber-500',
+        card: 'bg-amber-50 border-amber-300 text-amber-950 hover:border-amber-500',
+        badge: 'bg-amber-100 text-amber-800 border-amber-200',
+      },
+      Menunggak: {
+        label: 'Telat',
+        dot: 'bg-rose-500',
+        card: 'bg-rose-50 border-rose-300 text-rose-950 hover:border-rose-500',
+        badge: 'bg-rose-100 text-rose-800 border-rose-200',
+      },
+      'Menunggu Verifikasi': {
+        label: 'Verif',
+        dot: 'bg-teal-500',
+        card: 'bg-teal-50 border-teal-400 text-teal-950 hover:border-teal-600',
+        badge: 'bg-teal-100 text-teal-800 border-teal-200',
+      },
+      Dipesan: {
+        label: 'DP',
+        dot: 'bg-violet-500',
+        card: 'bg-violet-50 border-violet-300 text-violet-950 hover:border-violet-500',
+        badge: 'bg-violet-100 text-violet-800 border-violet-200',
+      },
+      Perbaikan: {
+        label: 'Servis',
+        dot: 'bg-slate-400',
+        card: 'bg-slate-100 border-slate-300 text-slate-800 hover:border-slate-500',
+        badge: 'bg-slate-200 text-slate-700 border-slate-300',
+      },
+    };
+
+    const MONTHLY_CASHFLOW = [
+      { month: 'Jul', income: 29400000, expense: 5100000 },
+      { month: 'Agu', income: 30850000, expense: 5400000 },
+      { month: 'Sep', income: 29950000, expense: 4950000 },
+      { month: 'Okt', income: 31450000, expense: 5600000 },
+      { month: 'Nov', income: 31450000, expense: 5300000 },
+      { month: 'Des', income: 31450000, expense: 5530000 },
+    ];
+
+    const KOS_RULES = [
+      {
+        q: 'Jam Tamu & Akses Pagar 24 Jam',
+        a: 'Tamu lawan jenis hanya diperbolehkan berkunjung di ruang tamu lantai 1 hingga pukul 22.00 WIB. Penghuni memiliki akses pagar 24 jam dengan menjaga ketenangan setelah pukul 23.00 WIB.',
+      },
+      {
+        q: 'Kebijakan Deposit & Tanggal Bayar',
+        a: 'Deposit jaminan dibayarkan 1x di awal masuk dan dikembalikan 100% saat check-out apabila kondisi kamar bersih serta tidak ada kerusakan aset. Pembayaran sewa maksimal pada tanggal jatuh tempo.',
+      },
+      {
+        q: 'Aturan Parkir, Kendaraan & Kebersihan',
+        a: 'Kendaraan wajib didaftarkan plat nomornya ke pengelola dan diparkir rapi di area berkanopi. Sampah dibuang di tempat sampah terpilah pada setiap lantai.',
+      },
+    ];
+
+    const INITIAL_ANNOUNCEMENTS = [
+      {
+        id: 'ANN-01',
+        title: 'Jadwal Kuras Toren Air',
+        date: '27 Des 2026',
+        body: 'Aliran air akan dihentikan sementara pukul 09.00–11.00 WIB untuk pembersihan rutin toren lantai atas.',
+      },
+      {
+        id: 'ANN-02',
+        title: 'Pemeliharaan Jaringan WiFi',
+        date: '29 Des 2026',
+        body: 'Akan dilakukan restart router utama selama 15 menit pukul 23.00 WIB guna menjaga stabilitas koneksi.',
+      },
+      {
+        id: 'ANN-03',
+        title: 'Kebersihan Dapur Bersama',
+        date: 'Info Rutin',
+        body: 'Mohon cuci peralatan masak setelah digunakan dan tempel label nama pada bahan makanan di dalam kulkas.',
+      },
+      {
+        id: 'ANN-04',
+        title: 'Jam Tenang & Akses Malam',
+        date: 'Info Rutin',
+        body: 'Demi kenyamanan bersama, harap menjaga ketenangan koridor di atas pukul 23.00 WIB dan pastikan pagar terkunci rapat.',
+      },
+    ];
+
+    /** Membuat dataset 30 kamar dengan distribusi status yang realistis */
+    function createInitialRooms() {
+      const names = [
+        'Andi Saputra', 'Fajar Nugroho', 'Dewi Lestari', 'Nadia Putri', 'Rizal Hidayat',
+        'Ayu Kartika', 'Budi Santoso', 'Taufik Rahman', 'Maya Sari', 'Hendra Gunawan',
+        'Rina Wulandari', 'Dimas Pratama', 'Bagas Mahendra', 'Intan Permata', 'Yoga Pradana',
+        'Citra Kirana', 'Eko Prasetyo', 'Salsa Bella', 'Reza Pahlevi', 'Arif Kurniawan',
+        'Fina Oktavia', 'Raka Wijaya', 'Gita Puspita', 'Siti Aminah',
+      ];
+      const statusMap = {
+        3: 'Kosong', 6: 'Jatuh Tempo', 8: 'Kosong', 9: 'Menunggak',
+        12: 'Jatuh Tempo', 14: 'Kosong', 17: 'Dipesan', 19: 'Perbaikan',
+        20: 'Kosong', 23: 'Kosong', 26: 'Jatuh Tempo', 27: 'Menunggak',
+        29: 'Kosong', 30: 'Kosong',
+      };
+
+      const rooms = [];
+      let nameIdx = 0;
+      for (let i = 1; i <= 30; i++) {
+        const floor = i <= 10 ? 1 : i <= 20 ? 2 : 3;
+        let type = 'Standar Non-AC', size = '3x3 m', price = 850000, deposit = 500000;
+        let facilities = ['Kasur Single', 'WiFi', 'Meja Kerja', 'KM Luar'];
+        if (floor === 2) {
+          type = 'Deluxe AC'; size = '3x4 m'; price = 1450000; deposit = 1000000;
+          facilities = ['AC', 'KM Dalam', 'Kasur Queen', 'WiFi', 'Meja Kerja'];
+        } else if (floor === 3) {
+          type = 'VIP Balkon'; size = '4x4 m'; price = 1850000; deposit = 1200000;
+          facilities = ['AC', 'KM Dalam', 'Balkon', 'Kasur Queen', 'WiFi', 'Meja Kerja'];
+        }
+
+        const status = statusMap[i] || 'Lunas';
+        const hasTenant = ['Lunas', 'Jatuh Tempo', 'Menunggak'].includes(status);
+        let tenantName = null;
+        if (i === 12) tenantName = 'Dimas Pratama';
+        else if (i === 4) tenantName = 'Nadia Putri';
+        else if (i === 7) tenantName = 'Budi Santoso';
+        else if (i === 22) tenantName = 'Raka Wijaya';
+        else if (i === 24) tenantName = 'Siti Aminah';
+        else if (hasTenant) tenantName = names[nameIdx++ % names.length];
+
+        rooms.push({
+          number: i,
+          floor,
+          type,
+          size,
+          price,
+          deposit,
+          facilities,
+          status,
+          tenant: tenantName,
+          phone: hasTenant ? `0812-${3000 + i * 17}-${4100 + i * 9}` : '',
+          emergencyContact: hasTenant ? `0813-7788-${1000 + i * 23} (Keluarga)` : '',
+          vehiclePlate: hasTenant ? (i === 12 ? 'AG 4821 KQ' : `AG ${2100 + i * 31} KZS`) : '-',
+          startDate: hasTenant ? '01 Jan 2026' : '-',
+          dueDate: hasTenant ? '01 Jan 2027' : '-',
+          ktpStored: hasTenant,
+        });
+      }
+      return rooms;
+    }
+
+    // ------------------------------------------------------------------------
+    // 4. STATE TERPUSAT (TERSINKRONISASI REAL-TIME DI SEMUA PORTAL)
+    // ------------------------------------------------------------------------
+    const state = {
+      portal: 'public', // 'public' | 'admin' | 'tenant'
+      publicTab: 'home', // 'home' | 'rooms' | 'info' | 'survey'
+      adminRole: 'owner', // 'owner' | 'staff'
+      adminTab: 'grid', // 'grid' | 'tenants' | 'finance' | 'tickets'
+      tenantTab: 'home', // 'home' | 'bills' | 'report' | 'info'
+
+      // State pemecahan menu tiap layar
+      publicHomeSection: 'rooms', // 'rooms' | 'testimonials'
+      publicRoomPage: 1,
+      publicInfoTab: 'facilities', // 'facilities' | 'rules' | 'location'
+      openAccordion: 0,
+      adminFloorTab: 1, // 1 | 2 | 3 | 0 (Semua)
+      adminTenantPage: 1,
+      adminFinanceTab: 'overview', // 'overview' | 'ledger'
+      adminTicketsTab: 'tickets', // 'tickets' | 'surveys' | 'packages'
+      tenantReportTab: 'form', // 'form' | 'history'
+
+      // Filter pencarian
+      pubTypeFilter: 'Semua',
+      pubFloorFilter: 0,
+      pubOnlyAvail: false,
+      pubSearch: '',
+      adminSearch: '',
+      adminStatusFilter: 'Semua',
+
+      // State animasi footer & sheet
+      isMarqueePaused: false,
+      activeSheet: null, // null | 'quick' | 'account' | ...
+      selectedTenantRoom: 12,
+      bookingRoomNumber: null,
+      bookingMode: 'DP',
+      trxTypeDraft: 'expense',
+      currentReceipt: null,
+
+      // Data bisnis inti
+      rooms: createInitialRooms(),
+      tickets: [
+        { id: 'TK-101', room: 12, tenant: 'Dimas Pratama', category: 'AC', desc: 'AC kurang dingin saat siang hari, perlu cek freon dan cuci filter.', date: '22 Des 2026', status: 'Dijadwalkan' },
+        { id: 'TK-102', room: 7, tenant: 'Budi Santoso', category: 'Air', desc: 'Keran kamar mandi sedikit menetes saat ditutup rapat.', date: '23 Des 2026', status: 'Dilaporkan' },
+        { id: 'TK-103', room: 24, tenant: 'Siti Aminah', category: 'WiFi', desc: 'Sinyal WiFi di area balkon lantai 3 kadang putus-nyambung.', date: '18 Des 2026', status: 'Selesai' },
+      ],
+      surveys: [
+        { id: 'SRV-01', name: 'Galih Pratama', phone: '0812-8877-2311', room: 3, date: '26 Des 2026', time: '10:00 WIB', note: 'Ingin cek pencahayaan kamar dan area parkir motor.', status: 'Menunggu' },
+        { id: 'SRV-02', name: 'Salsa Oktaviani', phone: '0857-4411-9022', room: 14, date: '27 Des 2026', time: '16:00 WIB', note: 'Tanya ketersediaan masuk awal Januari 2027.', status: 'Selesai' },
+      ],
+      transactions: [
+        { id: 'TRX-01', type: 'income', date: '18 Des 2026', category: 'Sewa Parkir Mobil', note: 'Tambahan slot mobil Kamar 22', amount: 250000 },
+        { id: 'TRX-02', type: 'expense', date: '05 Des 2026', category: 'Listrik Area Umum', note: 'Token lampu koridor & pompa air', amount: 1250000 },
+        { id: 'TRX-03', type: 'expense', date: '08 Des 2026', category: 'PDAM', note: 'Tagihan air bersih 3 lantai', amount: 980000 },
+        { id: 'TRX-04', type: 'expense', date: '10 Des 2026', category: 'WiFi', note: 'Langganan internet 100 Mbps', amount: 750000 },
+        { id: 'TRX-05', type: 'expense', date: '15 Des 2026', category: 'Gaji Penjaga', note: 'Operasional & kebersihan harian', amount: 2200000 },
+        { id: 'TRX-06', type: 'expense', date: '20 Des 2026', category: 'Biaya Servis', note: 'Servis keran & lampu kamar 19', amount: 350000 },
+      ],
+      packages: [
+        { id: 'PKT-01', room: 12, courier: 'J&T Express', desc: 'Kardus kecil perlengkapan meja kerja', date: '24 Des 2026', pickedUp: false },
+        { id: 'PKT-02', room: 4, courier: 'Shopee Xpress', desc: 'Amplop bubble wrap biru', date: '23 Des 2026', pickedUp: true },
+      ],
+      paymentHistory: [
+        { period: 'Desember 2026', paidDate: '01 Des 2026', amount: 1450000, ref: 'KWT-2026-12-12' },
+        { period: 'November 2026', paidDate: '01 Nov 2026', amount: 1450000, ref: 'KWT-2026-11-12' },
+        { period: 'Oktober 2026', paidDate: '30 Sep 2026', amount: 1450000, ref: 'KWT-2026-10-12' },
+      ],
+    };
+
+    let toastTimer = null;
+    let lastFooterSignature = '';
+
+    // ------------------------------------------------------------------------
+    // 5. HELPER STATISTIK, TOAST, CLIPBOARD & DATA TERHITUNG
+    // ------------------------------------------------------------------------
+    function getActiveTenantRooms() {
+      return state.rooms.filter(
+        (r) => ['Lunas', 'Jatuh Tempo', 'Menunggak', 'Menunggu Verifikasi'].includes(r.status) && r.tenant
+      );
+    }
+
+    function getCurrentTenantRoom() {
+      const active = getActiveTenantRooms();
+      return state.rooms.find((r) => r.number === state.selectedTenantRoom) || active[0] || state.rooms[11];
+    }
+
+    function computeStats() {
+      const available = state.rooms.filter((r) => r.status === 'Kosong').length;
+      const occupied = state.rooms.filter((r) => ['Lunas', 'Jatuh Tempo', 'Menunggak', 'Menunggu Verifikasi'].includes(r.status)).length;
+      const overdue = state.rooms.filter((r) => r.status === 'Menunggak').length;
+      const dueSoon = state.rooms.filter((r) => r.status === 'Jatuh Tempo').length;
+      const waitingVerif = state.rooms.filter((r) => r.status === 'Menunggu Verifikasi').length;
+      const paidRentIncome = state.rooms.filter((r) => r.status === 'Lunas').reduce((s, r) => s + r.price, 0);
+      const extraIncome = state.transactions.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
+      const totalExpense = state.transactions.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+      const activeTickets = state.tickets.filter((t) => t.status !== 'Selesai').length;
+      const pendingSurveys = state.surveys.filter((s) => s.status === 'Menunggu').length;
+      const unpickedPackages = state.packages.filter((p) => !p.pickedUp).length;
+      return {
+        available,
+        occupied,
+        occupancyPct: Math.round((occupied / 30) * 100),
+        overdue,
+        dueSoon,
+        waitingVerif,
+        paidRentIncome,
+        extraIncome,
+        monthlyIncome: paidRentIncome + extraIncome,
+        totalExpense,
+        netProfit: paidRentIncome + extraIncome - totalExpense,
+        activeTickets,
+        pendingSurveys,
+        unpickedPackages,
+      };
+    }
+
+    function getAccountMeta() {
+      const tenantRoom = getCurrentTenantRoom();
+      if (state.portal === 'public') {
+        return {
+          label: 'Akun',
+          initials: 'KK',
+          bg: 'bg-gradient-to-br from-emerald-600 to-teal-700 text-white',
+          title: 'Pengunjung Publik',
+          subtitle: 'Jelajahi 30 kamar KosKu',
+        };
+      }
+      if (state.portal === 'admin') {
+        return state.adminRole === 'owner'
+          ? { label: 'Pemilik', initials: 'PM', bg: 'bg-slate-900 text-white', title: 'Admin Pemilik', subtitle: 'Akses penuh & laporan keuangan' }
+          : { label: 'Penjaga', initials: 'PJ', bg: 'bg-amber-600 text-white', title: 'Penjaga Kos', subtitle: 'Operasional kamar, paket & tiket' };
+      }
+      return {
+        label: 'Akun',
+        initials: getInitials(tenantRoom.tenant),
+        bg: 'bg-gradient-to-br from-teal-600 to-emerald-800 text-white',
+        title: tenantRoom.tenant || 'Penghuni',
+        subtitle: `Kamar ${padRoom(tenantRoom.number)} • Lantai ${tenantRoom.floor}`,
+      };
+    }
+
+    function notify(message, tone = 'success') {
+      const wrap = document.getElementById('toast-container');
+      const borderClass = tone === 'warning' ? 'border-amber-400' : tone === 'info' ? 'border-sky-400' : 'border-emerald-400';
+      wrap.innerHTML = `
+        <div class="px-4 py-3 rounded-2xl shadow-xl border-l-4 text-sm font-medium flex items-center justify-between gap-3 bg-slate-900 text-white ${borderClass}">
+          <span>${escapeHtml(message)}</span>
+          <button type="button" onclick="clearToast()" class="text-slate-400 hover:text-white shrink-0" aria-label="Tutup notifikasi">
+            ${ICONS.x('w-4 h-4')}
+          </button>
+        </div>`;
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(clearToast, 3500);
+    }
+
+    function clearToast() {
+      const wrap = document.getElementById('toast-container');
+      if (wrap) wrap.innerHTML = '';
+    }
+
+    /** Salin teks aman untuk iframe sandbox dengan fallback execCommand */
+    function copyText(text, label = 'Teks') {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        notify(`${label} berhasil disalin!`, 'success');
+      } catch (e) {
+        notify('Gagal menyalin otomatis. Silakan salin manual.', 'warning');
+      }
+    }
+
+    // ------------------------------------------------------------------------
+    // 6. KOMPONEN HTML REUSABLE: ILUSTRASI KAMAR, SUB-TAB & PAGINATION
+    // ------------------------------------------------------------------------
+    function renderRoomCover(type, number, extraClass = '') {
+      const palette =
+        type === 'VIP Balkon'
+          ? { bg: 'from-emerald-800 to-teal-950', accent: '#F59E0B', wall: '#CCFBF1' }
+          : type === 'Deluxe AC'
+            ? { bg: 'from-teal-700 to-emerald-900', accent: '#FBBF24', wall: '#E0F2FE' }
+            : { bg: 'from-slate-600 to-slate-800', accent: '#14B8A6', wall: '#F1F5F9' };
+      const floor = number <= 10 ? 1 : number <= 20 ? 2 : 3;
+      return `
+        <div class="relative overflow-hidden bg-gradient-to-br ${palette.bg} ${extraClass}">
+          <svg viewBox="0 0 320 150" preserveAspectRatio="xMidYMid slice" class="w-full h-full block" aria-hidden="true">
+            <circle cx="275" cy="28" r="46" fill="${palette.accent}" opacity="0.22"></circle>
+            <rect x="24" y="36" width="66" height="56" rx="6" fill="${palette.wall}" opacity="0.92"></rect>
+            <line x1="57" y1="36" x2="57" y2="92" stroke="#0F172A" stroke-opacity="0.22" stroke-width="2"></line>
+            <line x1="24" y1="64" x2="90" y2="64" stroke="#0F172A" stroke-opacity="0.16" stroke-width="2"></line>
+            <rect x="128" y="68" width="160" height="56" rx="8" fill="#FFFFFF" opacity="0.96"></rect>
+            <rect x="138" y="58" width="58" height="20" rx="6" fill="${palette.wall}"></rect>
+            <rect x="206" y="58" width="58" height="20" rx="6" fill="${palette.wall}"></rect>
+            <rect x="128" y="88" width="160" height="36" rx="4" fill="${palette.accent}" opacity="0.88"></rect>
+            <rect x="24" y="102" width="76" height="8" rx="2" fill="#FFFFFF" opacity="0.82"></rect>
+            <text x="16" y="23" fill="#FFFFFF" font-size="11" font-weight="700" opacity="0.9" font-family="Inter, system-ui, sans-serif">
+              LANTAI ${floor} • ${escapeHtml((type || '').toUpperCase())}
+            </text>
+          </svg>
+        </div>`;
+    }
+
+    function renderSubTabBar(items, activeId, tone, onClickFnName) {
+      const activeStyle =
+        tone === 'emerald'
+          ? 'bg-emerald-600 text-white shadow-sm'
+          : tone === 'teal'
+            ? 'bg-teal-700 text-white shadow-sm'
+            : 'bg-slate-900 text-white shadow-sm';
+
+      const btns = items
+        .map((item) => {
+          const isActive = activeId === item.id;
+          const arg = typeof item.id === 'number' ? item.id : `'${item.id}'`;
+          const countHtml =
+            typeof item.count === 'number'
+              ? `<span class="px-1.5 py-0.5 rounded-md text-[10px] leading-none font-extrabold ${
+                  isActive ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+                }">${item.count}</span>`
+              : '';
+          return `
+            <button type="button" onclick="${onClickFnName}(${arg})" class="px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap inline-flex items-center gap-1.5 transition-all duration-200 active:scale-95 ${
+              isActive ? activeStyle : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+            }">
+              <span>${escapeHtml(item.label)}</span>${countHtml}
+            </button>`;
+        })
+        .join('');
+
+      return `
+        <div class="flex items-center gap-1.5 overflow-x-auto pb-1 kosku-no-scrollbar">
+          <div class="inline-flex items-center gap-1 bg-white p-1.5 rounded-2xl border border-slate-200/90 shadow-sm">
+            ${btns}
+          </div>
+        </div>`;
+    }
+
+    function renderPaginationBar(page, totalPages, totalItems, pageSize, itemLabel, onPageFnName) {
+      if (totalPages <= 1) return '';
+      const start = (page - 1) * pageSize + 1;
+      const end = Math.min(page * pageSize, totalItems);
+      let pageButtons = '';
+      for (let p = 1; p <= totalPages; p++) {
+        pageButtons += `
+          <button type="button" onclick="${onPageFnName}(${p})" class="w-8 h-8 rounded-xl text-xs font-extrabold transition-all ${
+            p === page
+              ? 'bg-slate-900 text-white shadow-sm'
+              : 'bg-slate-50 text-slate-600 border border-slate-200 hover:bg-slate-100'
+          }">${p}</button>`;
+      }
+      return `
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white rounded-2xl border border-slate-200 px-4 py-3 shadow-sm">
+          <span class="text-xs text-slate-500 font-medium">
+            Menampilkan <strong class="text-slate-900">${start}–${end}</strong> dari <strong class="text-slate-900">${totalItems}</strong> ${escapeHtml(itemLabel)}
+          </span>
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <button type="button" ${page <= 1 ? 'disabled' : ''} onclick="${onPageFnName}(${page - 1})" class="px-3 py-1.5 rounded-xl text-xs font-bold border border-slate-200 text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">Prev</button>
+            ${pageButtons}
+            <button type="button" ${page >= totalPages ? 'disabled' : ''} onclick="${onPageFnName}(${page + 1})" class="px-3 py-1.5 rounded-xl text-xs font-bold border border-slate-200 text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">Next</button>
+          </div>
+        </div>`;
+    }
+
+    // ------------------------------------------------------------------------
+    // 7. RENDER HEADER ATAS STICKY
+    // ------------------------------------------------------------------------
+    function renderHeader() {
+      const stats = computeStats();
+      const tenantRoom = getCurrentTenantRoom();
+      const subtitle =
+        state.portal === 'public'
+          ? 'Halaman Publik'
+          : state.portal === 'admin'
+            ? state.adminRole === 'owner'
+              ? 'Dashboard Pemilik'
+              : 'Mode Penjaga Kos'
+            : `Portal Penghuni • Kamar ${padRoom(tenantRoom.number)}`;
+
+      const portalBtns = [
+        { id: 'public', label: 'Publik', tab: 'home' },
+        { id: 'admin', label: 'Admin', tab: 'grid' },
+        { id: 'tenant', label: 'Penghuni', tab: 'home' },
+      ]
+        .map(
+          (p) => `
+        <button type="button" onclick="navigateTo('${p.id}','${p.tab}')" class="px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
+            state.portal === p.id ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
+          }">${p.label}</button>`
+        )
+        .join('');
+
+      let rightCtrl = '';
+      if (state.portal === 'public') {
+        rightCtrl = `
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold">
+            <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+            ${stats.available} Kosong
+          </span>`;
+      } else if (state.portal === 'admin') {
+        rightCtrl = `
+          <div class="flex items-center bg-slate-100 p-0.5 rounded-xl border border-slate-200">
+            <button type="button" onclick="setAdminRole('owner')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+              state.adminRole === 'owner' ? 'bg-slate-900 text-white' : 'text-slate-600'
+            }">Pemilik</button>
+            <button type="button" onclick="setAdminRole('staff')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+              state.adminRole === 'staff' ? 'bg-amber-600 text-white' : 'text-slate-600'
+            }">Penjaga</button>
+          </div>`;
+      } else {
+        rightCtrl = `
+          <button type="button" onclick="openAccountSheet()" class="px-2.5 py-1 rounded-full bg-teal-50 border border-teal-200 text-teal-800 text-[11px] font-bold">
+            Kamar ${padRoom(tenantRoom.number)}
+          </button>`;
+      }
+
+      const defaultTab = state.portal === 'admin' ? 'grid' : 'home';
+      document.getElementById('app-header').innerHTML = `
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-3">
+          <button type="button" onclick="navigateTo('${state.portal}','${defaultTab}')" class="flex items-center gap-2.5 text-left">
+            <span class="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-600 to-teal-800 text-white flex items-center justify-center shadow-sm shrink-0">
+              ${ICONS.key('w-5 h-5')}
+            </span>
+            <div>
+              <div class="flex items-center gap-1.5">
+                <span class="font-extrabold text-base sm:text-lg tracking-tight text-slate-900">KosKu</span>
+                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">30 Kamar</span>
+              </div>
+              <div class="text-[10px] text-slate-500 hidden sm:block leading-none mt-0.5">${escapeHtml(subtitle)}</div>
+            </div>
+          </button>
+
+          <div class="hidden md:flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200">
+            ${portalBtns}
+          </div>
+
+          <div class="flex items-center gap-2">${rightCtrl}</div>
+        </div>`;
+    }
+
+    // ------------------------------------------------------------------------
+    // 8. RENDER PORTAL 1: HALAMAN PUBLIK
+    // ------------------------------------------------------------------------
+    function renderPublicPortal() {
+      const stats = computeStats();
+      const subBar = renderSubTabBar(
+        [
+          { id: 'home', label: 'Beranda' },
+          { id: 'rooms', label: '30 Kamar', count: stats.available },
+          { id: 'info', label: 'Fasilitas & Aturan' },
+          { id: 'survey', label: 'Jadwal Survei' },
+        ],
+        state.publicTab,
+        'emerald',
+        'setPublicTab'
+      );
+
+      let content = '';
+      if (state.publicTab === 'home') content = renderPublicHome(stats);
+      else if (state.publicTab === 'rooms') content = renderPublicRoomsShell(stats);
+      else if (state.publicTab === 'info') content = renderPublicInfo();
+      else content = renderPublicSurvey();
+
+      return `
+        <main class="max-w-7xl mx-auto px-4 sm:px-6 pt-4 sm:pt-6 space-y-6">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            ${subBar}
+            <span class="hidden sm:inline-block text-[11px] font-semibold text-slate-400">Menu terpecah agar setiap layar ringkas</span>
+          </div>
+          ${content}
+        </main>`;
+    }
+
+    function renderPublicHome(stats) {
+      const emptyRooms = state.rooms.filter((r) => r.status === 'Kosong').slice(0, 3);
+      const sectionTabs = renderSubTabBar(
+        [
+          { id: 'rooms', label: 'Kamar Siap Huni', count: stats.available },
+          { id: 'testimonials', label: 'Kata Penghuni', count: 3 },
+        ],
+        state.publicHomeSection,
+        'dark',
+        'setPublicHomeSection'
+      );
+
+      const sectionHtml =
+        state.publicHomeSection === 'rooms'
+          ? `<section class="kosku-panel-enter grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              ${emptyRooms
+                .map(
+                  (room) => `
+                <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm hover:shadow-md transition-shadow flex flex-col">
+                  <div class="relative">
+                    ${renderRoomCover(room.type, room.number, 'w-full h-36')}
+                    <span class="absolute top-2.5 right-2.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">Tersedia</span>
+                  </div>
+                  <div class="p-4 flex-1 flex flex-col justify-between gap-3">
+                    <div class="flex items-start justify-between gap-2">
+                      <div>
+                        <h3 class="font-extrabold text-base text-slate-900">Kamar ${padRoom(room.number)}</h3>
+                        <p class="text-xs text-slate-500">Lantai ${room.floor} • ${room.size} • ${room.type}</p>
+                      </div>
+                      <div class="text-right">
+                        <div class="font-extrabold text-sm text-emerald-700">${formatRupiah(room.price)}</div>
+                        <div class="text-[10px] text-slate-400">/ bulan</div>
+                      </div>
+                    </div>
+                    <div class="flex flex-wrap gap-1">
+                      ${room.facilities.slice(0, 4).map((f) => `<span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-semibold">${escapeHtml(f)}</span>`).join('')}
+                    </div>
+                    <div class="flex gap-2 pt-2 border-t border-slate-100">
+                      <button type="button" onclick="openPublicRoomDetail(${room.number})" class="flex-1 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold">Detail</button>
+                      <button type="button" onclick="openBookingSheet(${room.number},'DP')" class="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Booking DP</button>
+                    </div>
+                  </div>
+                </div>`
+                )
+                .join('')}
+            </section>`
+          : `<section class="kosku-panel-enter grid md:grid-cols-3 gap-4">
+              ${[
+                { name: 'Dimas Pratama', meta: 'Kamar 12 • Karyawan', quote: 'WiFi kencang untuk WFH. Bayar sewa dan lapor AC tinggal lewat portal penghuni, cepat banget direspons.' },
+                { name: 'Nadia Putri', meta: 'Kamar 04 • Mahasiswi', quote: 'Parkiran motor rapi dan ada CCTV jadi tenang. Dapur bersama selalu bersih dan nyaman.' },
+                { name: 'Raka Wijaya', meta: 'Kamar 22 • Konsultan IT', quote: 'Kamar VIP balkon udaranya segar. Kwitansi digital otomatis rapi untuk arsip kantor setiap bulan.' },
+              ]
+                .map(
+                  (item) => `
+                <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between gap-4">
+                  <div>
+                    <div class="flex gap-0.5 text-amber-400 mb-2">
+                      ${ICONS.star('w-4 h-4')}${ICONS.star('w-4 h-4')}${ICONS.star('w-4 h-4')}${ICONS.star('w-4 h-4')}${ICONS.star('w-4 h-4')}
+                    </div>
+                    <p class="text-sm text-slate-600 leading-relaxed">&ldquo;${escapeHtml(item.quote)}&rdquo;</p>
+                  </div>
+                  <div class="pt-3 border-t border-slate-100">
+                    <div class="font-bold text-sm text-slate-900">${escapeHtml(item.name)}</div>
+                    <div class="text-xs text-slate-500">${escapeHtml(item.meta)}</div>
+                  </div>
+                </div>`
+                )
+                .join('')}
+            </section>`;
+
+      return `
+        <div class="kosku-panel-enter space-y-6">
+          <section class="rounded-3xl bg-gradient-to-br from-emerald-900 via-teal-900 to-slate-900 text-white p-5 sm:p-8 shadow-lg relative overflow-hidden">
+            <div class="absolute -top-16 -right-16 w-64 h-64 rounded-full bg-emerald-400/20 blur-3xl pointer-events-none"></div>
+            <div class="relative grid lg:grid-cols-12 gap-6 items-center">
+              <div class="lg:col-span-7 space-y-3.5">
+                <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-white/20 text-xs font-bold text-emerald-200">
+                  <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                  ${stats.available} Kamar Tersedia dari 30 Kamar
+                </div>
+                <h1 class="text-2xl sm:text-4xl font-extrabold leading-tight tracking-tight">
+                  Hunian Nyaman, Aman &amp; Serba Digital di <span class="text-emerald-300">KosKu</span>
+                </h1>
+                <p class="text-sm text-slate-200/90 max-w-xl leading-relaxed">
+                  Bangunan 3 lantai modern dengan akses 24 jam, WiFi 100 Mbps tiap lantai, parkir berkanopi, dan portal penghuni digital.
+                </p>
+                <div class="flex flex-wrap gap-2.5 pt-1">
+                  <button type="button" onclick="navigateTo('public','rooms')" class="px-5 py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm shadow-sm active:scale-95 transition-all">Jelajahi 30 Kamar</button>
+                  <button type="button" onclick="navigateTo('public','survey')" class="px-5 py-2.5 rounded-2xl bg-white/10 hover:bg-white/20 border border-white/25 text-white font-bold text-sm active:scale-95 transition-all">Jadwal Survei</button>
+                </div>
+              </div>
+              <div class="lg:col-span-5">
+                <div class="rounded-2xl overflow-hidden border border-white/15 shadow-2xl bg-white/10 p-2">
+                  ${renderRoomCover('VIP Balkon', 22, 'w-full h-36 sm:h-44 rounded-xl')}
+                  <div class="grid grid-cols-3 gap-2 mt-2 text-center">
+                    <div class="rounded-xl bg-white/10 p-2">
+                      <div class="text-sm font-extrabold">30</div>
+                      <div class="text-[10px] text-emerald-200">Total Kamar</div>
+                    </div>
+                    <div class="rounded-xl bg-white/10 p-2">
+                      <div class="text-sm font-extrabold">100 Mbps</div>
+                      <div class="text-[10px] text-emerald-200">WiFi Stabil</div>
+                    </div>
+                    <div class="rounded-xl bg-white/10 p-2">
+                      <div class="text-sm font-extrabold">24 Jam</div>
+                      <div class="text-[10px] text-emerald-200">CCTV &amp; Akses</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            ${sectionTabs}
+            <button type="button" onclick="state.pubOnlyAvail=false;navigateTo('public','rooms')" class="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 hover:text-emerald-800 self-start sm:self-auto">
+              Semua 30 Kamar ${ICONS.chevronRight('w-4 h-4')}
+            </button>
+          </div>
+          ${sectionHtml}
+        </div>`;
+    }
+
+    function renderPublicRoomsShell(stats) {
+      const types = ['Semua', 'Standar Non-AC', 'Deluxe AC', 'VIP Balkon']
+        .map(
+          (t) => `<button type="button" onclick="setPublicTypeFilter('${t}')" class="px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${
+            state.pubTypeFilter === t ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+          }">${t}</button>`
+        )
+        .join('');
+
+      const floors = [0, 1, 2, 3]
+        .map(
+          (f) => `<button type="button" onclick="setPublicFloorFilter(${f})" class="px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${
+            state.pubFloorFilter === f ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+          }">${f === 0 ? 'Semua Lantai' : `Lantai ${f}`}</button>`
+        )
+        .join('');
+
+      return `
+        <section class="kosku-panel-enter space-y-5">
+          <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+            <div>
+              <span class="text-xs font-bold uppercase tracking-wider text-emerald-700">Ketersediaan Real-Time</span>
+              <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900">Katalog 30 Kamar KosKu</h1>
+            </div>
+            <label class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white border border-slate-200 shadow-sm cursor-pointer self-start sm:self-auto">
+              <input type="checkbox" ${state.pubOnlyAvail ? 'checked' : ''} onchange="togglePubOnlyAvail(this.checked)" class="w-4 h-4 accent-emerald-600" />
+              <span class="text-xs font-bold text-slate-700">Hanya Tersedia (${stats.available})</span>
+            </label>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+            <div class="relative">
+              <span class="text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none">${ICONS.search('w-4 h-4')}</span>
+              <input id="pub-search-input" type="text" value="${escapeHtml(state.pubSearch)}" oninput="onPubSearchInput(this.value)" placeholder="Cari nomor kamar (mis. 08) atau tipe..." class="text-base sm:text-sm w-full h-11 pl-10 pr-4 rounded-xl bg-slate-50 border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+            </div>
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div class="flex flex-wrap gap-1.5">${types}</div>
+              <div class="flex flex-wrap gap-1.5">${floors}</div>
+            </div>
+          </div>
+
+          <div id="public-rooms-results" class="space-y-5">${buildPublicRoomsResultsHtml()}</div>
+        </section>`;
+    }
+
+    function buildPublicRoomsResultsHtml() {
+      const q = state.pubSearch.trim().toLowerCase();
+      const filtered = state.rooms.filter((r) => {
+        if (state.pubTypeFilter !== 'Semua' && r.type !== state.pubTypeFilter) return false;
+        if (state.pubFloorFilter !== 0 && r.floor !== state.pubFloorFilter) return false;
+        if (state.pubOnlyAvail && r.status !== 'Kosong') return false;
+        if (q && !padRoom(r.number).includes(q) && !r.type.toLowerCase().includes(q)) return false;
+        return true;
+      });
+
+      if (filtered.length === 0) {
+        return `<div class="bg-white rounded-2xl border border-slate-200 p-10 text-center text-sm text-slate-500">Tidak ada kamar yang cocok dengan filter tersebut.</div>`;
+      }
+
+      const totalPages = Math.max(1, Math.ceil(filtered.length / PUBLIC_PAGE_SIZE));
+      if (state.publicRoomPage > totalPages) state.publicRoomPage = totalPages;
+      const start = (state.publicRoomPage - 1) * PUBLIC_PAGE_SIZE;
+      const slice = filtered.slice(start, start + PUBLIC_PAGE_SIZE);
+
+      const cards = slice
+        .map((room) => {
+          const isAvail = room.status === 'Kosong';
+          const pubBadge = isAvail
+            ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+            : room.status === 'Dipesan'
+              ? 'bg-violet-100 text-violet-800 border-violet-200'
+              : room.status === 'Perbaikan'
+                ? 'bg-slate-200 text-slate-700 border-slate-300'
+                : 'bg-sky-100 text-sky-800 border-sky-200';
+          const pubLabel = isAvail ? 'Tersedia' : room.status === 'Dipesan' ? 'Dipesan' : room.status === 'Perbaikan' ? 'Perbaikan' : 'Terisi';
+          return `
+            <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm hover:shadow-md transition-shadow flex flex-col">
+              <div class="relative">
+                ${renderRoomCover(room.type, room.number, 'w-full h-36')}
+                <span class="absolute top-2.5 right-2.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${pubBadge}">${pubLabel}</span>
+              </div>
+              <div class="p-4 flex-1 flex flex-col justify-between gap-3">
+                <div class="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 class="font-extrabold text-base text-slate-900">Kamar ${padRoom(room.number)}</h3>
+                    <p class="text-xs text-slate-500">Lantai ${room.floor} • ${room.size} • ${room.type}</p>
+                  </div>
+                  <div class="text-right">
+                    <div class="font-extrabold text-sm text-emerald-700">${formatRupiah(room.price)}</div>
+                    <div class="text-[10px] text-slate-400">/ bulan</div>
+                  </div>
+                </div>
+                <div class="flex flex-wrap gap-1">
+                  ${room.facilities.map((f) => `<span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-semibold">${escapeHtml(f)}</span>`).join('')}
+                </div>
+                <div class="flex gap-2 pt-2 border-t border-slate-100">
+                  <button type="button" onclick="openPublicRoomDetail(${room.number})" class="flex-1 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold">Detail</button>
+                  <button type="button" ${!isAvail ? 'disabled' : ''} onclick="openBookingSheet(${room.number},'DP')" class="flex-1 py-2 rounded-xl text-xs font-bold transition-colors ${
+                    isAvail ? 'bg-emerald-600 hover:bg-emerald-700 text-white' : 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                  }">${isAvail ? 'Booking DP' : 'Tidak Tersedia'}</button>
+                </div>
+              </div>
+            </div>`;
+        })
+        .join('');
+
+      return `
+        <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">${cards}</div>
+        ${renderPaginationBar(state.publicRoomPage, totalPages, filtered.length, PUBLIC_PAGE_SIZE, 'kamar', 'setPublicRoomPage')}`;
+    }
+
+    function renderPublicInfo() {
+      const subBar = renderSubTabBar(
+        [
+          { id: 'facilities', label: 'Fasilitas', count: 6 },
+          { id: 'rules', label: 'Aturan Kos', count: 3 },
+          { id: 'location', label: 'Lokasi & Peta' },
+        ],
+        state.publicInfoTab,
+        'dark',
+        'setPublicInfoTab'
+      );
+
+      let body = '';
+      if (state.publicInfoTab === 'facilities') {
+        body = `
+          <div class="kosku-panel-enter grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            ${[
+              { icon: ICONS.wifi, title: 'WiFi 100 Mbps', desc: 'Router terpasang di setiap lantai untuk kuliah online & WFH stabil.' },
+              { icon: ICONS.car, title: 'Parkir Berkanopi', desc: 'Area parkir motor dan mobil luas, terang, serta terawasi CCTV.' },
+              { icon: ICONS.utensils, title: 'Dapur Bersama', desc: 'Kompor gas, kulkas bersama, dispenser air minum, dan wastafel.' },
+              { icon: ICONS.sun, title: 'Area Jemur Rooftop', desc: 'Atap transparan menjaga pakaian cepat kering dan aman dari hujan.' },
+              { icon: ICONS.shield, title: 'CCTV 24 Jam', desc: '8 titik kamera di gerbang, area parkir, dan setiap koridor lantai.' },
+              { icon: ICONS.lock, title: 'Token & Akses Pribadi', desc: 'Listrik kamar memakai token pribadi serta kunci pagar khusus penghuni.' },
+            ]
+              .map(
+                (f) => `
+              <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex gap-3.5">
+                <div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">${f.icon('w-5 h-5')}</div>
+                <div>
+                  <h3 class="font-bold text-sm text-slate-900">${escapeHtml(f.title)}</h3>
+                  <p class="text-xs text-slate-500 mt-1 leading-relaxed">${escapeHtml(f.desc)}</p>
+                </div>
+              </div>`
+              )
+              .join('')}
+          </div>`;
+      } else if (state.publicInfoTab === 'rules') {
+        body = `
+          <div class="kosku-panel-enter max-w-2xl space-y-3">
+            ${KOS_RULES.map((rule, idx) => {
+              const isOpen = state.openAccordion === idx;
+              return `
+                <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
+                  <button type="button" onclick="toggleAccordion(${idx})" class="w-full px-5 py-4 flex items-center justify-between text-left gap-3 font-bold text-sm text-slate-900">
+                    <span>${escapeHtml(rule.q)}</span>
+                    <span class="text-slate-500 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}">${ICONS.chevronDown('w-4 h-4')}</span>
+                  </button>
+                  ${isOpen ? `<div class="px-5 pb-4 text-xs sm:text-sm text-slate-600 leading-relaxed">${escapeHtml(rule.a)}</div>` : ''}
+                </div>`;
+            }).join('')}
+          </div>`;
+      } else {
+        body = `
+          <div class="kosku-panel-enter bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm grid lg:grid-cols-12 gap-5 items-center">
+            <div class="lg:col-span-7">
+              <svg viewBox="0 0 600 240" class="w-full h-auto rounded-xl" aria-label="Peta lokasi KosKu">
+                <rect width="600" height="240" fill="#ECFDF5"></rect>
+                <rect x="20" y="18" width="150" height="78" rx="10" fill="#D1FAE5"></rect>
+                <rect x="210" y="18" width="180" height="78" rx="10" fill="#E2E8F0"></rect>
+                <rect x="425" y="18" width="155" height="82" rx="10" fill="#FEF3C7"></rect>
+                <rect x="20" y="132" width="145" height="90" rx="10" fill="#E2E8F0"></rect>
+                <rect x="205" y="132" width="195" height="90" rx="10" fill="#D1FAE5"></rect>
+                <rect x="435" y="140" width="145" height="82" rx="10" fill="#E2E8F0"></rect>
+                <rect x="0" y="106" width="600" height="20" fill="#FFFFFF"></rect>
+                <rect x="176" y="0" width="20" height="240" fill="#FFFFFF"></rect>
+                <rect x="404" y="0" width="18" height="240" fill="#FFFFFF"></rect>
+                <line x1="0" y1="116" x2="600" y2="116" stroke="#CBD5E1" stroke-width="2" stroke-dasharray="10 8"></line>
+                <g transform="translate(300, 108)">
+                  <circle cx="0" cy="0" r="22" fill="#059669" opacity="0.2"></circle>
+                  <circle cx="0" cy="0" r="12" fill="#059669"></circle>
+                  <circle cx="0" cy="0" r="4.5" fill="#FFFFFF"></circle>
+                  <rect x="-38" y="-40" width="76" height="22" rx="7" fill="#065F46"></rect>
+                  <text x="0" y="-25" text-anchor="middle" fill="#FFFFFF" font-size="10.5" font-weight="700" font-family="Inter, system-ui, sans-serif">KOSKU</text>
+                </g>
+                <g transform="translate(95, 57)">
+                  <rect x="-46" y="-11" width="92" height="22" rx="7" fill="#0F172A"></rect>
+                  <text x="0" y="4" text-anchor="middle" fill="#FFFFFF" font-size="9.5" font-weight="600" font-family="Inter, system-ui, sans-serif">Kampus (5 mnt)</text>
+                </g>
+                <g transform="translate(502, 60)">
+                  <rect x="-48" y="-11" width="96" height="22" rx="7" fill="#D97706"></rect>
+                  <text x="0" y="4" text-anchor="middle" fill="#FFFFFF" font-size="9.5" font-weight="600" font-family="Inter, system-ui, sans-serif">Minimarket (2 mnt)</text>
+                </g>
+                <g transform="translate(507, 180)">
+                  <rect x="-46" y="-11" width="92" height="22" rx="7" fill="#334155"></rect>
+                  <text x="0" y="4" text-anchor="middle" fill="#FFFFFF" font-size="9.5" font-weight="600" font-family="Inter, system-ui, sans-serif">RS/Kantor (8 mnt)</text>
+                </g>
+              </svg>
+            </div>
+            <div class="lg:col-span-5 space-y-3">
+              <div class="flex items-center gap-2">
+                <span class="text-emerald-600 shrink-0">${ICONS.mapPin('w-5 h-5')}</span>
+                <h2 class="font-extrabold text-base text-slate-900">Jl. Melati Raya No. 18</h2>
+              </div>
+              <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">Lingkungan tenang, bebas banjir, dekat pusat kuliner dan mudah diakses kendaraan pribadi maupun ojek online.</p>
+              <div class="grid grid-cols-2 gap-2 text-xs">
+                <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-100"><strong>5 Menit</strong> ke Kampus</div>
+                <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-100"><strong>2 Menit</strong> ke Minimarket</div>
+                <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-100"><strong>1 Menit</strong> ke Laundry</div>
+                <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-100"><strong>8 Menit</strong> ke RS &amp; Kantor</div>
+              </div>
+            </div>
+          </div>`;
+      }
+
+      return `
+        <section class="kosku-panel-enter space-y-5">
+          <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+            <div>
+              <span class="text-xs font-bold uppercase tracking-wider text-emerald-700">Fasilitas &amp; Lingkungan</span>
+              <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900">Info Lengkap KosKu</h1>
+            </div>
+            ${subBar}
+          </div>
+          ${body}
+        </section>`;
+    }
+
+    function renderPublicSurvey() {
+      const availRooms = state.rooms.filter((r) => r.status === 'Kosong');
+      return `
+        <section class="kosku-panel-enter max-w-xl mx-auto space-y-5">
+          <div class="text-center space-y-1">
+            <span class="text-xs font-bold uppercase tracking-wider text-emerald-700">Kunjungi Langsung</span>
+            <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900">Jadwalkan Survei KosKu</h1>
+            <p class="text-xs sm:text-sm text-slate-500">Pilih kamar kosong dan waktu kunjungan Anda. Data langsung masuk ke Dashboard Admin.</p>
+          </div>
+          <form onsubmit="submitSurveyPageForm(event)" class="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 shadow-sm space-y-4">
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">Pilih Kamar Tersedia</label>
+              <select id="sv-room" class="text-base sm:text-sm w-full h-11 px-3 rounded-xl bg-slate-50 border border-slate-300">
+                <option value="">${availRooms.length ? 'Otomatis pilih kamar tersedia' : 'Saat ini belum ada kamar kosong'}</option>
+                ${availRooms.map((r) => `<option value="${r.number}">Kamar ${padRoom(r.number)} — ${r.type} (${formatRupiah(r.price)}/bln)</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">Nama Lengkap</label>
+              <input id="sv-name" required type="text" placeholder="Contoh: Raka Pratama" class="text-base sm:text-sm w-full h-11 px-3.5 rounded-xl bg-slate-50 border border-slate-300" />
+            </div>
+            <div class="grid sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">No. WhatsApp</label>
+                <input id="sv-phone" required type="tel" placeholder="0812xxxxxxxx" class="text-base sm:text-sm w-full h-11 px-3.5 rounded-xl bg-slate-50 border border-slate-300" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Tanggal Survei</label>
+                <input id="sv-date" required type="date" value="2026-12-28" class="text-base sm:text-sm w-full h-11 px-3.5 rounded-xl bg-slate-50 border border-slate-300" />
+              </div>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">Jam Kedatangan</label>
+              <select id="sv-time" class="text-base sm:text-sm w-full h-11 px-3 rounded-xl bg-slate-50 border border-slate-300">
+                <option>09:00 WIB</option>
+                <option selected>10:00 WIB</option>
+                <option>13:00 WIB</option>
+                <option>16:00 WIB</option>
+                <option>19:00 WIB</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">Catatan (Opsional)</label>
+              <textarea id="sv-note" rows="2" placeholder="Pertanyaan soal parkir, deposit, atau fasilitas..." class="text-base sm:text-sm w-full p-3.5 rounded-xl bg-slate-50 border border-slate-300"></textarea>
+            </div>
+            <button type="submit" class="w-full h-12 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-sm active:scale-[0.98] transition-all">Kirim Jadwal Survei</button>
+          </form>
+        </section>`;
+    }
+
+    // ------------------------------------------------------------------------
+    // 9. RENDER PORTAL 2: DASHBOARD ADMIN / PEMILIK
+    // ------------------------------------------------------------------------
+    function renderAdminPortal() {
+      const stats = computeStats();
+      const isOwner = state.adminRole === 'owner';
+
+      const mainTabs = [
+        { id: 'grid', label: 'Grid 30' },
+        { id: 'tenants', label: 'Penghuni' },
+        { id: 'finance', label: isOwner ? 'Keuangan' : 'Keuangan 🔒' },
+        { id: 'tickets', label: `Tiket (${stats.activeTickets + stats.pendingSurveys})` },
+      ]
+        .map(
+          (tab) => `
+        <button type="button" onclick="setAdminTab('${tab.id}')" class="px-3.5 py-2 rounded-xl text-xs font-bold transition-colors ${
+            state.adminTab === tab.id ? 'bg-slate-900 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+          }">${tab.label}</button>`
+        )
+        .join('');
+
+      let body = '';
+      if (state.adminTab === 'grid') body = renderAdminGrid(stats);
+      else if (state.adminTab === 'tenants') body = renderAdminTenantsShell();
+      else if (state.adminTab === 'finance') body = renderAdminFinance(stats);
+      else body = renderAdminTickets(stats);
+
+      return `
+        <main class="max-w-7xl mx-auto px-4 sm:px-6 pt-5 sm:pt-7 space-y-6">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900">Dashboard Operasional</h1>
+              <p class="text-xs sm:text-sm text-slate-500 mt-0.5">
+                Periode aktif Desember 2026 / Tagihan Januari 2027 • <span class="font-semibold text-slate-700">${isOwner ? 'Akses Penuh Pemilik' : 'Mode Penjaga Kos'}</span>
+              </p>
+            </div>
+            <div class="flex flex-wrap gap-1.5">${mainTabs}</div>
+          </div>
+
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+              <div class="text-[11px] font-semibold text-slate-500">Okupansi Kamar</div>
+              <div class="text-xl sm:text-2xl font-extrabold text-slate-900 mt-0.5">${stats.occupied}/30</div>
+              <div class="text-[11px] text-emerald-700 font-bold mt-0.5">${stats.occupancyPct}% Terisi • ${stats.available} kosong</div>
+            </div>
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+              <div class="text-[11px] font-semibold text-slate-500">Menunggak / JT</div>
+              <div class="text-xl sm:text-2xl font-extrabold text-rose-600 mt-0.5">${stats.overdue + stats.dueSoon}</div>
+              <div class="text-[11px] text-slate-500 mt-0.5">${stats.overdue} telat • ${stats.dueSoon} jatuh tempo</div>
+            </div>
+            <button type="button" ${!isOwner ? 'disabled' : ''} onclick="if(state.adminRole==='owner')setAdminTab('finance')" class="text-left bg-white rounded-2xl border border-slate-200 p-4 shadow-sm transition-all ${
+              isOwner ? 'hover:border-emerald-300 hover:shadow active:scale-[0.98] cursor-pointer' : 'cursor-default'
+            }">
+              <div class="flex items-center justify-between gap-1">
+                <span class="text-[11px] font-semibold text-slate-500">Pemasukan Lunas</span>
+                ${isOwner ? `<span class="text-emerald-600">${ICONS.chevronRight('w-3.5 h-3.5')}</span>` : ''}
+              </div>
+              <div class="text-lg sm:text-2xl font-extrabold text-slate-900 mt-0.5 truncate">${isOwner ? formatRupiah(stats.monthlyIncome) : '🔒 Terkunci'}</div>
+              <div class="text-[11px] text-slate-500 mt-0.5">${isOwner ? `${stats.waitingVerif} menunggu • Buka laporan` : 'Khusus Pemilik'}</div>
+            </button>
+            <button type="button" onclick="setAdminTab('tickets')" class="text-left bg-white rounded-2xl border border-slate-200 p-4 shadow-sm hover:border-amber-300 hover:shadow active:scale-[0.98] transition-all">
+              <div class="flex items-center justify-between gap-1">
+                <span class="text-[11px] font-semibold text-slate-500">Tiket &amp; Survei</span>
+                <span class="text-amber-600">${ICONS.chevronRight('w-3.5 h-3.5')}</span>
+              </div>
+              <div class="text-xl sm:text-2xl font-extrabold text-amber-600 mt-0.5">${stats.activeTickets + stats.pendingSurveys}</div>
+              <div class="text-[11px] text-slate-500 mt-0.5">${stats.activeTickets} perbaikan • ${stats.pendingSurveys} survei</div>
+            </button>
+          </div>
+          ${body}
+        </main>`;
+    }
+
+    function renderAdminGrid(stats) {
+      const floorItems = [
+        { id: 1, label: 'Lantai 1', count: state.rooms.filter((r) => r.floor === 1 && r.status === 'Kosong').length },
+        { id: 2, label: 'Lantai 2', count: state.rooms.filter((r) => r.floor === 2 && r.status === 'Kosong').length },
+        { id: 3, label: 'Lantai 3', count: state.rooms.filter((r) => r.floor === 3 && r.status === 'Kosong').length },
+        { id: 0, label: 'Semua Lantai', count: stats.available },
+      ];
+      const legend = Object.values(STATUS_META)
+        .map((m) => `<span class="inline-flex items-center gap-1.5"><span class="w-2 h-2 rounded-full ${m.dot}"></span>${m.label}</span>`)
+        .join('');
+      const floorsToShow = state.adminFloorTab === 0 ? [1, 2, 3] : [state.adminFloorTab];
+
+      const floorCards = floorsToShow
+        .map((floor) => {
+          const title =
+            floor === 1 ? 'Lantai 1 (Kamar 01–10 • Standar Non-AC)' : floor === 2 ? 'Lantai 2 (Kamar 11–20 • Deluxe AC)' : 'Lantai 3 (Kamar 21–30 • VIP Balkon)';
+          const emptyCount = state.rooms.filter((r) => r.floor === floor && r.status === 'Kosong').length;
+          const roomBtns = state.rooms
+            .filter((r) => r.floor === floor)
+            .map((room) => {
+              const meta = STATUS_META[room.status] || STATUS_META.Lunas;
+              return `
+                <button type="button" onclick="openAdminRoomSheet(${room.number})" class="text-left p-3 rounded-2xl border-2 transition-all active:scale-[0.97] hover:-translate-y-0.5 shadow-sm ${meta.card}">
+                  <div class="flex items-center justify-between gap-1">
+                    <span class="text-lg font-extrabold leading-none">${padRoom(room.number)}</span>
+                    <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-white/80 truncate max-w-[72px]">${meta.label}</span>
+                  </div>
+                  <div class="text-xs font-bold truncate mt-2">${escapeHtml(room.tenant || 'Siap Huni')}</div>
+                  <div class="text-[10px] opacity-80 mt-0.5">${formatRupiah(room.price)}</div>
+                </button>`;
+            })
+            .join('');
+          return `
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <h2 class="font-extrabold text-sm sm:text-base text-slate-900">${title}</h2>
+                <span class="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200">${emptyCount} Kosong</span>
+              </div>
+              <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5 sm:gap-3">${roomBtns}</div>
+            </div>`;
+        })
+        .join('');
+
+      return `
+        <section class="kosku-panel-enter space-y-4">
+          <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            ${renderSubTabBar(floorItems, state.adminFloorTab, 'dark', 'setAdminFloorTab')}
+            <div class="bg-white rounded-2xl border border-slate-200 px-3 py-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px] font-bold text-slate-700">${legend}</div>
+          </div>
+          ${floorCards}
+        </section>`;
+    }
+
+    function renderAdminTenantsShell() {
+      return `
+        <section class="kosku-panel-enter space-y-4">
+          <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm flex flex-col sm:flex-row gap-2.5">
+            <div class="relative flex-1">
+              <span class="text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none">${ICONS.search('w-4 h-4')}</span>
+              <input id="admin-search-input" type="text" value="${escapeHtml(state.adminSearch)}" oninput="onAdminSearchInput(this.value)" placeholder="Cari nama penghuni atau nomor kamar..." class="text-base sm:text-sm w-full h-10 pl-10 pr-4 rounded-xl bg-slate-50 border border-slate-200 focus:outline-none focus:ring-2 focus:ring-slate-900" />
+            </div>
+            <select onchange="setAdminStatusFilter(this.value)" class="text-base sm:text-sm h-10 px-3 rounded-xl bg-slate-50 border border-slate-200 font-semibold text-slate-700">
+              ${['Semua', 'Lunas', 'Menunggu Verifikasi', 'Jatuh Tempo', 'Menunggak']
+                .map((s) => `<option value="${s}" ${state.adminStatusFilter === s ? 'selected' : ''}>${s === 'Semua' ? 'Semua Status' : s}</option>`)
+                .join('')}
+            </select>
+          </div>
+          <div id="admin-tenants-results" class="space-y-4">${buildAdminTenantsResultsHtml()}</div>
+        </section>`;
+    }
+
+    function buildAdminTenantsResultsHtml() {
+      const q = state.adminSearch.trim().toLowerCase();
+      const filtered = getActiveTenantRooms().filter((r) => {
+        if (state.adminStatusFilter !== 'Semua' && r.status !== state.adminStatusFilter) return false;
+        if (q && !padRoom(r.number).includes(q) && !(r.tenant || '').toLowerCase().includes(q)) return false;
+        return true;
+      });
+
+      if (filtered.length === 0) {
+        return `<div class="bg-white rounded-2xl border border-slate-200 p-10 text-center text-sm text-slate-500">Tidak ada data penghuni yang sesuai pencarian.</div>`;
+      }
+
+      const totalPages = Math.max(1, Math.ceil(filtered.length / ADMIN_TENANT_PAGE_SIZE));
+      if (state.adminTenantPage > totalPages) state.adminTenantPage = totalPages;
+      const start = (state.adminTenantPage - 1) * ADMIN_TENANT_PAGE_SIZE;
+      const slice = filtered.slice(start, start + ADMIN_TENANT_PAGE_SIZE);
+
+      const mobileCards = slice
+        .map((r) => {
+          const meta = STATUS_META[r.status] || STATUS_META.Lunas;
+          const actBtn =
+            r.status !== 'Lunas'
+              ? `<button type="button" onclick="updateRoomStatus(${r.number},'Lunas')" class="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold">Verifikasi</button>`
+              : `<button type="button" onclick="openReceiptByRoom(${r.number})" class="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-800 text-xs font-bold">Kwitansi</button>`;
+          return `
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+              <div class="flex items-start justify-between gap-2">
+                <div>
+                  <div class="font-extrabold text-slate-900">Kamar ${padRoom(r.number)} — ${escapeHtml(r.tenant)}</div>
+                  <div class="text-xs text-slate-500">${escapeHtml(r.phone)} • JT: ${escapeHtml(r.dueDate)}</div>
+                </div>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${meta.badge}">${meta.label}</span>
+              </div>
+              <div class="flex items-center justify-between pt-2 border-t border-slate-100">
+                <span class="font-extrabold text-sm text-slate-900">${formatRupiah(r.price)}</span>
+                <div class="flex gap-1.5">
+                  ${actBtn}
+                  <button type="button" onclick="openWaReminderForRoom(${r.number})" class="px-3 py-1.5 rounded-xl bg-teal-50 text-teal-800 border border-teal-200 text-xs font-bold">WA</button>
+                </div>
+              </div>
+            </div>`;
+        })
+        .join('');
+
+      const desktopRows = slice
+        .map((r) => {
+          const meta = STATUS_META[r.status] || STATUS_META.Lunas;
+          const actBtn =
+            r.status !== 'Lunas'
+              ? `<button type="button" onclick="updateRoomStatus(${r.number},'Lunas')" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Tandai Lunas</button>`
+              : `<button type="button" onclick="openReceiptByRoom(${r.number})" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold">Kwitansi</button>`;
+          return `
+            <tr class="hover:bg-slate-50/70">
+              <td class="px-4 py-3 font-extrabold text-slate-900">Kamar ${padRoom(r.number)}</td>
+              <td class="px-4 py-3">
+                <div class="font-semibold text-slate-900">${escapeHtml(r.tenant)}</div>
+                <div class="text-xs text-slate-500">${escapeHtml(r.phone)}</div>
+              </td>
+              <td class="px-4 py-3 text-slate-600">${escapeHtml(r.dueDate)}</td>
+              <td class="px-4 py-3 font-bold text-slate-900">${formatRupiah(r.price)}</td>
+              <td class="px-4 py-3"><span class="px-2.5 py-0.5 rounded-full text-xs font-bold border ${meta.badge}">${escapeHtml(r.status)}</span></td>
+              <td class="px-4 py-3 text-right space-x-1.5 whitespace-nowrap">
+                ${actBtn}
+                <button type="button" onclick="openWaReminderForRoom(${r.number})" class="px-2.5 py-1.5 rounded-lg bg-teal-50 text-teal-800 border border-teal-200 text-xs font-bold hover:bg-teal-100">WA</button>
+              </td>
+            </tr>`;
+        })
+        .join('');
+
+      return `
+        <div class="md:hidden space-y-2.5">${mobileCards}</div>
+        <div class="hidden md:block bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
+          <table class="w-full text-sm text-left">
+            <thead class="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
+              <tr>
+                <th class="px-4 py-3.5">Kamar</th>
+                <th class="px-4 py-3.5">Penghuni</th>
+                <th class="px-4 py-3.5">Jatuh Tempo</th>
+                <th class="px-4 py-3.5">Nominal</th>
+                <th class="px-4 py-3.5">Status</th>
+                <th class="px-4 py-3.5 text-right">Aksi</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">${desktopRows}</tbody>
+          </table>
+        </div>
+        ${renderPaginationBar(state.adminTenantPage, totalPages, filtered.length, ADMIN_TENANT_PAGE_SIZE, 'penghuni', 'setAdminTenantPage')}`;
+    }
+
+    function renderAdminFinance(stats) {
+      if (state.adminRole !== 'owner') {
+        return `
+          <section class="kosku-panel-enter bg-white rounded-3xl border border-amber-200 p-8 sm:p-12 text-center space-y-3 shadow-sm">
+            <div class="w-14 h-14 mx-auto rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center">${ICONS.lock('w-7 h-7')}</div>
+            <h2 class="text-xl font-extrabold text-slate-900">Akses Keuangan Dibatasi</h2>
+            <p class="text-sm text-slate-600 max-w-md mx-auto">Anda sedang menggunakan <strong>Mode Penjaga Kos</strong>. Beralih ke <strong>Mode Pemilik</strong> untuk membuka arus kas, pengeluaran, dan laba bersih.</p>
+            <button type="button" onclick="setAdminRole('owner')" class="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold">Beralih ke Mode Pemilik</button>
+          </section>`;
+      }
+
+      const maxCashflow = Math.max(...MONTHLY_CASHFLOW.map((m) => m.income), 1);
+      const body =
+        state.adminFinanceTab === 'overview'
+          ? `
+            <div class="kosku-panel-enter space-y-4">
+              <div class="grid sm:grid-cols-3 gap-3 sm:gap-4">
+                <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+                  <div class="text-xs font-semibold text-slate-500">Total Pemasukan</div>
+                  <div class="text-2xl font-extrabold text-emerald-700 mt-1">${formatRupiah(stats.monthlyIncome)}</div>
+                  <div class="text-[11px] text-slate-500 mt-0.5">Sewa lunas + tambahan</div>
+                </div>
+                <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+                  <div class="text-xs font-semibold text-slate-500">Total Pengeluaran</div>
+                  <div class="text-2xl font-extrabold text-rose-600 mt-1">${formatRupiah(stats.totalExpense)}</div>
+                  <div class="text-[11px] text-slate-500 mt-0.5">Operasional &amp; perawatan</div>
+                </div>
+                <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+                  <div class="text-xs font-semibold text-slate-500">Laba Bersih</div>
+                  <div class="text-2xl font-extrabold text-slate-900 mt-1">${formatRupiah(stats.netProfit)}</div>
+                  <div class="text-[11px] text-slate-500 mt-0.5">Estimasi periode berjalan</div>
+                </div>
+              </div>
+
+              <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                  <h2 class="font-extrabold text-sm sm:text-base text-slate-900">Arus Kas 6 Bulan (Jul–Des 2026)</h2>
+                  <div class="flex items-center gap-3 text-[11px] font-bold">
+                    <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-emerald-600"></span>Pemasukan</span>
+                    <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-amber-500"></span>Pengeluaran</span>
+                  </div>
+                </div>
+                <div class="grid grid-cols-6 gap-2 sm:gap-4 items-end h-44 pt-4 border-b border-slate-200">
+                  ${MONTHLY_CASHFLOW.map(
+                    (m) => `
+                    <div class="flex flex-col items-center justify-end h-full gap-1">
+                      <div class="flex items-end justify-center gap-1 w-full h-full">
+                        <div title="Pemasukan: ${formatRupiah(m.income)}" style="height:${Math.round((m.income / maxCashflow) * 100)}%" class="w-3 sm:w-6 bg-emerald-600 rounded-t-md transition-all"></div>
+                        <div title="Pengeluaran: ${formatRupiah(m.expense)}" style="height:${Math.max(10, Math.round((m.expense / maxCashflow) * 100))}%" class="w-3 sm:w-6 bg-amber-500 rounded-t-md transition-all"></div>
+                      </div>
+                      <span class="text-[11px] font-bold text-slate-600 mt-1">${m.month}</span>
+                    </div>`
+                  ).join('')}
+                </div>
+              </div>
+            </div>`
+          : `
+            <div class="kosku-panel-enter bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
+              <div class="p-4 sm:p-5 border-b border-slate-200">
+                <h2 class="font-extrabold text-sm sm:text-base text-slate-900">Catatan Transaksi Keuangan</h2>
+              </div>
+              <div class="divide-y divide-slate-100">
+                ${state.transactions
+                  .map(
+                    (t) => `
+                  <div class="px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3">
+                    <div class="min-w-0">
+                      <div class="font-bold text-sm text-slate-900 truncate">${escapeHtml(t.category)}</div>
+                      <div class="text-xs text-slate-500 truncate">${escapeHtml(t.date)} • ${escapeHtml(t.note)}</div>
+                    </div>
+                    <span class="font-extrabold text-sm shrink-0 ${t.type === 'income' ? 'text-emerald-700' : 'text-rose-600'}">
+                      ${t.type === 'income' ? '+' : '-'}${formatRupiah(t.amount)}
+                    </span>
+                  </div>`
+                  )
+                  .join('')}
+              </div>
+            </div>`;
+
+      return `
+        <section class="kosku-panel-enter space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            ${renderSubTabBar(
+              [
+                { id: 'overview', label: 'Ringkasan & Grafik' },
+                { id: 'ledger', label: 'Buku Transaksi', count: state.transactions.length },
+              ],
+              state.adminFinanceTab,
+              'dark',
+              'setAdminFinanceTab'
+            )}
+            <div class="flex gap-2">
+              <button type="button" onclick="exportFinanceCsv()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50">
+                ${ICONS.download('w-3.5 h-3.5')} CSV
+              </button>
+              <button type="button" onclick="openAddTrxSheet()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">
+                ${ICONS.plus('w-3.5 h-3.5')} Catat Transaksi
+              </button>
+            </div>
+          </div>
+          ${body}
+        </section>`;
+    }
+
+    function renderAdminTickets(stats) {
+      const subBar = renderSubTabBar(
+        [
+          { id: 'tickets', label: 'Perbaikan', count: stats.activeTickets },
+          { id: 'surveys', label: 'Jadwal Survei', count: stats.pendingSurveys },
+          { id: 'packages', label: 'Log Paket', count: stats.unpickedPackages },
+        ],
+        state.adminTicketsTab,
+        'dark',
+        'setAdminTicketsTab'
+      );
+
+      let body = '';
+      if (state.adminTicketsTab === 'surveys') {
+        body = `
+          <div class="kosku-panel-enter grid md:grid-cols-2 gap-3.5">
+            ${state.surveys
+              .map(
+                (s) => `
+              <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+                <div class="flex items-start justify-between gap-2">
+                  <div>
+                    <div class="text-[11px] font-bold text-slate-400">${escapeHtml(s.id)} • Kamar ${padRoom(s.room)}</div>
+                    <div class="font-extrabold text-slate-900">${escapeHtml(s.name)}</div>
+                    <div class="text-xs text-slate-500">${escapeHtml(s.phone)} • ${escapeHtml(s.date)}, ${escapeHtml(s.time)}</div>
+                  </div>
+                  <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold ${s.status === 'Selesai' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">${escapeHtml(s.status)}</span>
+                </div>
+                <p class="text-xs text-slate-600">${escapeHtml(s.note)}</p>
+                <div class="flex gap-2">
+                  <button type="button" onclick="toggleSurveyStatus('${s.id}')" class="flex-1 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">${s.status === 'Selesai' ? 'Tandai Menunggu' : 'Tandai Selesai'}</button>
+                  <button type="button" onclick="openWaSurveyConfirm('${s.id}')" class="flex-1 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold">Konfirmasi WA</button>
+                </div>
+              </div>`
+              )
+              .join('')}
+          </div>`;
+      } else if (state.adminTicketsTab === 'packages') {
+        body = `
+          <div class="kosku-panel-enter bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100 shadow-sm">
+            ${state.packages
+              .map(
+                (p) => `
+              <div class="p-4 flex items-center justify-between gap-3">
+                <div class="min-w-0">
+                  <div class="font-bold text-sm text-slate-900">Kamar ${padRoom(p.room)} — ${escapeHtml(p.courier)}</div>
+                  <div class="text-xs text-slate-500 truncate">${escapeHtml(p.desc)} • ${escapeHtml(p.date)}</div>
+                </div>
+                <button type="button" onclick="togglePackagePicked('${p.id}')" class="px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 ${
+                  p.pickedUp ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-100 text-amber-800'
+                }">${p.pickedUp ? 'Sudah Diambil' : 'Tandai Diambil'}</button>
+              </div>`
+              )
+              .join('')}
+          </div>`;
+      } else {
+        body = `
+          <div class="kosku-panel-enter grid md:grid-cols-2 gap-3.5">
+            ${state.tickets
+              .map(
+                (t) => `
+              <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-col justify-between gap-3">
+                <div>
+                  <div class="flex items-start justify-between gap-2">
+                    <div>
+                      <div class="text-[11px] font-bold text-slate-400">${escapeHtml(t.id)} • ${escapeHtml(t.date)}</div>
+                      <h3 class="font-extrabold text-slate-900">Kamar ${padRoom(t.room)} — ${escapeHtml(t.category)}</h3>
+                      <div class="text-xs text-slate-500">Pelapor: ${escapeHtml(t.tenant)}</div>
+                    </div>
+                    <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                      t.status === 'Selesai' ? 'bg-emerald-100 text-emerald-800' : t.status === 'Dijadwalkan' ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800'
+                    }">${escapeHtml(t.status)}</span>
+                  </div>
+                  <p class="text-xs sm:text-sm text-slate-600 mt-2.5 leading-relaxed">${escapeHtml(t.desc)}</p>
+                </div>
+                <div class="grid grid-cols-3 gap-1.5 pt-2 border-t border-slate-100">
+                  ${['Dilaporkan', 'Dijadwalkan', 'Selesai']
+                    .map(
+                      (st) => `
+                    <button type="button" onclick="setTicketStatus('${t.id}','${st}')" class="py-1.5 rounded-lg text-[11px] font-bold border transition-colors ${
+                        t.status === st ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                      }">${st}</button>`
+                    )
+                    .join('')}
+                </div>
+              </div>`
+              )
+              .join('')}
+          </div>`;
+      }
+
+      return `<section class="kosku-panel-enter space-y-4">${subBar}${body}</section>`;
+    }
+
+    // ------------------------------------------------------------------------
+    // 10. RENDER PORTAL 3: PORTAL PENGHUNI
+    // ------------------------------------------------------------------------
+    function renderTenantPortal() {
+      const room = getCurrentTenantRoom();
+      const meta = STATUS_META[room.status] || STATUS_META.Lunas;
+      const tenantTickets = state.tickets.filter((t) => t.room === room.number);
+      const tenantPackages = state.packages.filter((p) => p.room === room.number && !p.pickedUp);
+
+      const subBar = renderSubTabBar(
+        [
+          { id: 'home', label: 'Beranda' },
+          { id: 'bills', label: 'Tagihan' },
+          { id: 'report', label: 'Lapor', count: tenantTickets.filter((t) => t.status !== 'Selesai').length },
+          { id: 'info', label: 'Pengumuman', count: INITIAL_ANNOUNCEMENTS.length },
+        ],
+        state.tenantTab,
+        'teal',
+        'setTenantTab'
+      );
+
+      let body = '';
+      if (state.tenantTab === 'home') {
+        const pkgBanner =
+          tenantPackages.length > 0
+            ? `<div class="rounded-2xl bg-amber-50 border border-amber-200 p-4 flex items-start gap-3">
+                <span class="text-amber-600 shrink-0 mt-0.5">${ICONS.pkg('w-5 h-5')}</span>
+                <div class="text-xs sm:text-sm text-amber-950">
+                  <strong>Ada ${tenantPackages.length} paket menunggu!</strong> ${escapeHtml(tenantPackages[0].courier)} — ${escapeHtml(tenantPackages[0].desc)}
+                </div>
+              </div>`
+            : '';
+        const billActions =
+          room.status === 'Lunas'
+            ? `<button type="button" onclick="openReceiptByRoom(${room.number})" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold">Unduh Kwitansi Digital</button>`
+            : `<button type="button" onclick="openQrisSheet()" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold">Bayar QRIS / VA</button>
+               <button type="button" onclick="markTenantPaid('upload')" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5">${ICONS.upload('w-4 h-4')} Upload Bukti</button>`;
+
+        body = `
+          <div class="kosku-panel-enter space-y-5">
+            ${pkgBanner}
+            <div class="grid md:grid-cols-12 gap-4">
+              <div class="md:col-span-7 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+                <div class="flex items-start justify-between gap-2">
+                  <div>
+                    <h2 class="font-extrabold text-base text-slate-900">Tagihan Bulan Berjalan</h2>
+                    <p class="text-xs text-slate-500">Periode Januari 2027 • JT: ${escapeHtml(room.dueDate)}</p>
+                  </div>
+                  <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${meta.badge}">${escapeHtml(room.status)}</span>
+                </div>
+                <div class="text-3xl font-extrabold text-slate-900">${formatRupiah(room.price)}</div>
+                <div class="flex flex-wrap gap-2">${billActions}</div>
+              </div>
+              <div class="md:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+                <h2 class="font-extrabold text-base text-slate-900">Info Sewa &amp; Deposit</h2>
+                <div class="grid grid-cols-2 gap-2.5 text-xs">
+                  <div class="p-3 rounded-xl bg-slate-50 border border-slate-100"><div class="text-slate-500">Mulai Sewa</div><div class="font-bold text-slate-900 mt-0.5">${escapeHtml(room.startDate)}</div></div>
+                  <div class="p-3 rounded-xl bg-slate-50 border border-slate-100"><div class="text-slate-500">Jatuh Tempo</div><div class="font-bold text-slate-900 mt-0.5">${escapeHtml(room.dueDate)}</div></div>
+                  <div class="p-3 rounded-xl bg-slate-50 border border-slate-100"><div class="text-slate-500">Deposit Jaminan</div><div class="font-bold text-emerald-700 mt-0.5">${formatRupiah(room.deposit)}</div></div>
+                  <div class="p-3 rounded-xl bg-slate-50 border border-slate-100"><div class="text-slate-500">Kendaraan</div><div class="font-bold text-slate-900 mt-0.5">${escapeHtml(room.vehiclePlate)}</div></div>
+                </div>
+              </div>
+            </div>
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h3 class="font-extrabold text-base text-slate-900">Perpanjangan &amp; Check-out</h3>
+                <p class="text-xs text-slate-500 mt-0.5">Estimasi pengembalian deposit: <strong>${formatRupiah(room.deposit)}</strong> (bila kamar dalam kondisi baik).</p>
+              </div>
+              <div class="flex gap-2 shrink-0">
+                <button type="button" onclick="notify('Perpanjangan sewa Kamar ${padRoom(room.number)} terkirim ke admin.','success')" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold">Perpanjang</button>
+                <button type="button" onclick="notify('Pengajuan check-out H-30 dicatat. Admin akan menghubungi untuk jadwal cek kamar.','info')" class="px-4 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold">Check-out</button>
+              </div>
+            </div>
+          </div>`;
+      } else if (state.tenantTab === 'bills') {
+        body = `
+          <div class="kosku-panel-enter space-y-4">
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+              <h2 class="font-extrabold text-base text-slate-900">Tagihan Aktif — Januari 2027</h2>
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <div class="text-2xl font-extrabold text-slate-900">${formatRupiah(room.price)}</div>
+                  <div class="text-xs text-slate-500">Status: ${escapeHtml(room.status)}</div>
+                </div>
+                <div class="flex gap-2">
+                  ${room.status !== 'Lunas' ? `<button type="button" onclick="openQrisSheet()" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Bayar QRIS / VA</button>` : ''}
+                  <button type="button" onclick="openReceiptByRoom(${room.number})" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold">Kwitansi</button>
+                </div>
+              </div>
+            </div>
+            <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
+              <div class="px-5 py-4 border-b border-slate-100 font-extrabold text-base text-slate-900">Riwayat Pembayaran</div>
+              <div class="divide-y divide-slate-100">
+                ${state.paymentHistory
+                  .map(
+                    (h) => `
+                  <div class="px-5 py-3.5 flex items-center justify-between gap-3">
+                    <div>
+                      <div class="font-bold text-sm text-slate-900">${escapeHtml(h.period)}</div>
+                      <div class="text-xs text-slate-500">${escapeHtml(h.paidDate)} • ${escapeHtml(h.ref)}</div>
+                    </div>
+                    <button type="button" onclick="openReceiptHistory('${escapeHtml(h.ref)}')" class="px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold shrink-0">${formatRupiah(h.amount)}</button>
+                  </div>`
+                  )
+                  .join('')}
+              </div>
+            </div>
+          </div>`;
+      } else if (state.tenantTab === 'report') {
+        const repTabs = renderSubTabBar(
+          [
+            { id: 'form', label: 'Buat Laporan' },
+            { id: 'history', label: 'Riwayat Tiket', count: tenantTickets.length },
+          ],
+          state.tenantReportTab,
+          'dark',
+          'setTenantReportTab'
+        );
+        const repBody =
+          state.tenantReportTab === 'form'
+            ? `
+              <form onsubmit="submitTenantTicketForm(event)" class="kosku-panel-enter bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+                <div>
+                  <h2 class="font-extrabold text-base text-slate-900">Lapor Kerusakan / Keluhan</h2>
+                  <p class="text-xs text-slate-500 mt-0.5">Langsung terhubung ke Dashboard Admin &amp; Penjaga Kos.</p>
+                </div>
+                <div class="grid sm:grid-cols-2 gap-3">
+                  <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">Kategori</label>
+                    <select id="tk-category" class="text-base sm:text-sm w-full h-11 px-3 rounded-xl bg-slate-50 border border-slate-300">
+                      <option>AC</option><option>Listrik</option><option>Air</option><option>WiFi</option><option>Pintu/Kunci</option><option>Lainnya</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">Nama Foto (Simulasi)</label>
+                    <input id="tk-photo" type="text" placeholder="mis. foto-ac.jpg" class="text-base sm:text-sm w-full h-11 px-3.5 rounded-xl bg-slate-50 border border-slate-300" />
+                  </div>
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-slate-700 mb-1">Deskripsi Masalah</label>
+                  <textarea id="tk-desc" required rows="3" placeholder="Ceritakan kendala di kamar Anda..." class="text-base sm:text-sm w-full p-3.5 rounded-xl bg-slate-50 border border-slate-300"></textarea>
+                </div>
+                <button type="submit" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold">Kirim Laporan</button>
+              </form>`
+            : `
+              <div class="kosku-panel-enter space-y-3">
+                <h3 class="font-extrabold text-sm text-slate-900">Riwayat Tiket Kamar ${padRoom(room.number)}</h3>
+                ${
+                  tenantTickets.length === 0
+                    ? `<div class="bg-white rounded-2xl border border-slate-200 p-6 text-center text-xs text-slate-500">Belum ada laporan kerusakan untuk kamar ini.</div>`
+                    : tenantTickets
+                        .map(
+                          (t) => `
+                        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex items-start justify-between gap-3">
+                          <div>
+                            <div class="font-bold text-sm text-slate-900">${escapeHtml(t.category)} • <span class="font-normal text-xs text-slate-500">${escapeHtml(t.date)}</span></div>
+                            <p class="text-xs text-slate-600 mt-1">${escapeHtml(t.desc)}</p>
+                          </div>
+                          <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold shrink-0 ${
+                            t.status === 'Selesai' ? 'bg-emerald-100 text-emerald-800' : t.status === 'Dijadwalkan' ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800'
+                          }">${escapeHtml(t.status)}</span>
+                        </div>`
+                        )
+                        .join('')
+                }
+              </div>`;
+        body = `<div class="kosku-panel-enter space-y-4">${repTabs}${repBody}</div>`;
+      } else {
+        body = `
+          <div class="kosku-panel-enter space-y-4">
+            <h2 class="font-extrabold text-xl text-slate-900">Papan Pengumuman Digital</h2>
+            <div class="grid md:grid-cols-2 gap-3.5">
+              ${INITIAL_ANNOUNCEMENTS.map(
+                (a) => `
+                <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-1.5">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="font-bold text-sm text-emerald-800">${escapeHtml(a.title)}</span>
+                    <span class="text-[11px] text-slate-400 shrink-0">${escapeHtml(a.date)}</span>
+                  </div>
+                  <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">${escapeHtml(a.body)}</p>
+                </div>`
+              ).join('')}
+            </div>
+          </div>`;
+      }
+
+      return `
+        <main class="max-w-5xl mx-auto px-4 sm:px-6 pt-5 sm:pt-7 space-y-5">
+          <div class="rounded-3xl bg-gradient-to-br from-teal-800 via-emerald-800 to-slate-900 text-white p-5 sm:p-6 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-200">Portal Penghuni KosKu</span>
+              <h1 class="text-2xl sm:text-3xl font-extrabold mt-0.5">Halo, ${escapeHtml(room.tenant)}</h1>
+              <p class="text-xs sm:text-sm text-emerald-100 mt-1">Kamar ${padRoom(room.number)} • Lantai ${room.floor} • ${escapeHtml(room.type)}</p>
+            </div>
+            <div class="flex items-center gap-2 self-start sm:self-auto">
+              <span class="px-3 py-1.5 rounded-full text-xs font-bold border ${meta.badge}">${escapeHtml(room.status)}</span>
+            </div>
+          </div>
+          ${subBar}
+          ${body}
+        </main>`;
+    }
+
+    // ------------------------------------------------------------------------
+    // 11. RENDER FOOTER BERJALAN KOTAK HITAM (TERPISAH PER PORTAL & HALAMAN)
+    // ------------------------------------------------------------------------
+    function getFooterConfig(stats, tenantRoom) {
+      const tenantPkgCount = state.packages.filter((p) => p.room === tenantRoom.number && !p.pickedUp).length;
+      if (state.portal === 'admin') {
+        const isOwner = state.adminRole === 'owner';
+        return {
+          activeTab: state.adminTab,
+          badge: isOwner ? 'Footer • Dashboard Admin (Pemilik)' : 'Footer • Dashboard Admin (Penjaga)',
+          accentText: isOwner ? 'text-sky-300' : 'text-amber-300',
+          accentDot: isOwner ? 'bg-sky-400' : 'bg-amber-400',
+          activeBorder: 'border-sky-500/70 bg-black shadow-[0_0_24px_rgba(14,165,233,0.16)]',
+          activeBadge: 'bg-sky-500/15 text-sky-300 border-sky-500/40',
+          ctaText: 'text-sky-400 hover:text-sky-300',
+          row1: [
+            `Okupansi ${stats.occupied}/30 Kamar (${stats.occupancyPct}%)`,
+            `${stats.available} Kamar Kosong Siap Huni`,
+            `${stats.overdue + stats.dueSoon} Tagihan Perlu Tindak Lanjut`,
+            `${stats.waitingVerif} Menunggu Verifikasi Bayar`,
+            `${stats.activeTickets} Tiket Perbaikan Aktif`,
+            `${stats.pendingSurveys} Jadwal Survei Baru`,
+          ],
+          row2: [
+            isOwner ? 'Mode Pemilik: Akses Keuangan Penuh' : 'Mode Penjaga Kos: Keuangan Terkunci',
+            `${stats.unpickedPackages} Paket Menunggu Diambil Penghuni`,
+            'Status Grid 30 Kamar Tersinkron Real-Time',
+            'Ekspor Rekap Kas Format CSV',
+            'Pengingat WhatsApp Otomatis Siap Kirim',
+            'Jl. Melati Raya No. 18 • Operasional KosKu',
+          ],
+          pages: [
+            { id: 'grid', step: '01', title: 'Grid 30 Kamar', desc: 'Pantau status visual kamar per lantai, ubah status unit, dan catat paket datang.', meta: `${stats.available} kosong • ${stats.occupied} terisi`, cta: 'Buka Grid 30', icon: ICONS.grid, portal: 'admin' },
+            { id: 'tenants', step: '02', title: 'Penghuni & Tagihan', desc: 'Kelola database penyewa aktif, verifikasi pembayaran, kwitansi, dan pengingat WA.', meta: `${stats.overdue + stats.dueSoon} perlu dicek`, cta: 'Buka Data Penghuni', icon: ICONS.users, portal: 'admin' },
+            { id: 'finance', step: '03', title: 'Laporan Keuangan', desc: isOwner ? 'Arus kas 6 bulan, buku pemasukan & pengeluaran, laba bersih, dan ekspor CSV.' : 'Halaman laporan keuangan dibatasi khusus untuk akses Mode Pemilik.', meta: isOwner ? 'Akses penuh' : 'Terkunci (Penjaga)', cta: isOwner ? 'Buka Keuangan' : 'Lihat Status Akses', icon: isOwner ? ICONS.wallet : ICONS.lock, locked: !isOwner, portal: 'admin' },
+            { id: 'tickets', step: '04', title: 'Tiket & Survei', desc: 'Tangani keluhan kerusakan kamar, konfirmasi jadwal survei, dan log paket.', meta: `${stats.activeTickets} tiket • ${stats.pendingSurveys} survei`, cta: 'Buka Tiket & Survei', icon: ICONS.wrench, portal: 'admin' },
+          ],
+        };
+      }
+
+      if (state.portal === 'tenant') {
+        const roomLabel = padRoom(tenantRoom.number);
+        const isPaid = tenantRoom.status === 'Lunas';
+        return {
+          activeTab: state.tenantTab,
+          badge: `Footer • Portal Penghuni (Kamar ${roomLabel})`,
+          accentText: 'text-teal-300',
+          accentDot: 'bg-teal-400',
+          activeBorder: 'border-teal-500/70 bg-black shadow-[0_0_24px_rgba(20,184,166,0.16)]',
+          activeBadge: 'bg-teal-500/15 text-teal-300 border-teal-500/40',
+          ctaText: 'text-teal-400 hover:text-teal-300',
+          row1: [
+            `Kamar ${roomLabel} • Lantai ${tenantRoom.floor}`,
+            `Status Sewa: ${tenantRoom.status}`,
+            tenantPkgCount > 0 ? `${tenantPkgCount} Paket Menunggu di Resepsionis` : 'Tidak Ada Paket Tertahan',
+            `Deposit Jaminan: ${formatRupiah(tenantRoom.deposit)}`,
+            `Jatuh Tempo: ${tenantRoom.dueDate}`,
+            'Layanan Pengelola 07.00–22.00 WIB',
+          ],
+          row2: [
+            'Bayar Sewa Mudah via QRIS & Virtual Account',
+            'Kwitansi Digital Resmi Tersedia PDF',
+            'Lapor Kerusakan AC, Air, Listrik & WiFi Langsung',
+            'Cek Jadwal Kuras Toren & Perawatan WiFi',
+            'Akses Pagar 24 Jam & CCTV Tiap Lantai',
+            'Jl. Melati Raya No. 18 • KosKu',
+          ],
+          pages: [
+            { id: 'home', step: '01', title: 'Beranda Penghuni', desc: 'Ringkasan kamar, masa sewa, nominal deposit, notifikasi paket, dan perpanjangan.', meta: `Kamar ${roomLabel}`, cta: 'Buka Beranda', icon: ICONS.home, portal: 'tenant' },
+            { id: 'bills', step: '02', title: 'Tagihan & Kwitansi', desc: 'Lihat tagihan aktif, bayar QRIS/VA, dan unduh kwitansi digital dari riwayat bayar.', meta: isPaid ? 'Bulan ini lunas' : 'Perlu dibayar', cta: 'Buka Tagihan', icon: ICONS.receipt, portal: 'tenant' },
+            { id: 'report', step: '03', title: 'Lapor Kerusakan', desc: 'Kirim keluhan kamar dan pantau progres perbaikan dari Dilaporkan hingga Selesai.', meta: 'Terhubung ke admin', cta: 'Buka Laporan', icon: ICONS.wrench, portal: 'tenant' },
+            { id: 'info', step: '04', title: 'Pengumuman Kos', desc: 'Informasi penting seputar kuras toren, perawatan jaringan WiFi, dan aturan rutin.', meta: 'Papan info digital', cta: 'Buka Pengumuman', icon: ICONS.bell, portal: 'tenant' },
+          ],
+        };
+      }
+
+      return {
+        activeTab: state.publicTab,
+        badge: 'Footer • Halaman Publik',
+        accentText: 'text-emerald-300',
+        accentDot: 'bg-emerald-400',
+        activeBorder: 'border-emerald-500/70 bg-black shadow-[0_0_24px_rgba(16,185,129,0.16)]',
+        activeBadge: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40',
+        ctaText: 'text-emerald-400 hover:text-emerald-300',
+        row1: [
+          `${stats.available} Kamar Kosong dari 30 Unit`,
+          'WiFi 100 Mbps Tiap Lantai',
+          'CCTV & Akses Pagar 24 Jam',
+          'Parkir Motor & Mobil Berkanopi',
+          'Dapur Bersama & Rooftop Jemur',
+          'Listrik Token Pribadi Transparan',
+        ],
+        row2: [
+          '5 Menit ke Kampus Utama',
+          '2 Menit ke Minimarket',
+          '1 Menit ke Laundry Kiloan',
+          'Kwitansi Digital Otomatis',
+          'Pembayaran QRIS & Virtual Account',
+          'Jl. Melati Raya No. 18 • 0812-3456-7890',
+        ],
+        pages: [
+          { id: 'home', step: '01', title: 'Beranda', desc: 'Gambaran umum KosKu, keunggulan hunian 3 lantai, kamar tersedia, dan testimoni.', meta: 'Halaman utama', cta: 'Ke Beranda', icon: ICONS.home, portal: 'public' },
+          { id: 'rooms', step: '02', title: 'Katalog 30 Kamar', desc: 'Filter berdasarkan tipe, lantai, pencarian nomor kamar, dan halaman rapi.', meta: `${stats.available} unit tersedia`, cta: 'Lihat 30 Kamar', icon: ICONS.bed, portal: 'public' },
+          { id: 'info', step: '03', title: 'Fasilitas & Aturan', desc: 'Detail fasilitas umum, tata tertib penghuni, serta peta lokasi dan akses sekitar.', meta: 'Info & lokasi', cta: 'Lihat Info Lengkap', icon: ICONS.info, portal: 'public' },
+          { id: 'survey', step: '04', title: 'Jadwal Survei', desc: 'Pilih nomor kamar kosong dan tentukan tanggal kunjungan langsung ke lokasi KosKu.', meta: 'Respon cepat', cta: 'Atur Survei', icon: ICONS.calendar, portal: 'public' },
+        ],
+      };
+    }
+
+    function renderFooter(force = false) {
+      const stats = computeStats();
+      const tenantRoom = getCurrentTenantRoom();
+      const signature = [
+        state.portal,
+        state.adminRole,
+        state.publicTab,
+        state.adminTab,
+        state.tenantTab,
+        stats.available,
+        stats.occupied,
+        stats.overdue,
+        stats.dueSoon,
+        stats.waitingVerif,
+        stats.activeTickets,
+        stats.pendingSurveys,
+        stats.unpickedPackages,
+        tenantRoom.number,
+        tenantRoom.status,
+      ].join('|');
+
+      if (!force && signature === lastFooterSignature) {
+        syncMarqueePauseDom();
+        return;
+      }
+      lastFooterSignature = signature;
+
+      const cfg = getFooterConfig(stats, tenantRoom);
+      const pausedCls = state.isMarqueePaused ? 'kosku-marquee-paused' : '';
+      const row1Html = [...cfg.row1, ...cfg.row1]
+        .map(
+          (item) => `
+        <div class="pr-3 shrink-0">
+          <span class="inline-flex items-center gap-2.5 px-4 py-2 rounded-2xl bg-black border border-neutral-800 shadow-[0_6px_18px_rgba(0,0,0,0.65)] text-xs sm:text-sm font-bold whitespace-nowrap transition-colors duration-300 hover:border-neutral-600 ${cfg.accentText}">
+            <span class="w-1.5 h-1.5 rounded-full shrink-0 ${cfg.accentDot}"></span>${escapeHtml(item)}
+          </span>
+        </div>`
+        )
+        .join('');
+
+      const row2Html = [...cfg.row2, ...cfg.row2]
+        .map(
+          (item) => `
+        <div class="pr-3 shrink-0">
+          <span class="inline-flex items-center gap-2.5 px-4 py-2 rounded-2xl bg-black border border-neutral-800/90 shadow-[0_6px_18px_rgba(0,0,0,0.55)] text-[11px] sm:text-xs font-medium text-neutral-300 whitespace-nowrap transition-colors duration-300 hover:border-neutral-600">
+            <span class="w-1.5 h-1.5 rounded-full bg-amber-400/90 shrink-0"></span>${escapeHtml(item)}
+          </span>
+        </div>`
+        )
+        .join('');
+
+      const pageCardsHtml = cfg.pages
+        .map((page) => {
+          const isActive = cfg.activeTab === page.id;
+          return `
+            <div class="snap-start shrink-0 w-[80vw] sm:w-[46vw] md:w-auto rounded-2xl border p-4 flex flex-col justify-between gap-3.5 transition-all duration-300 ease-out hover:-translate-y-0.5 ${
+              isActive ? cfg.activeBorder : 'bg-black border-neutral-800 hover:border-neutral-600 shadow-[0_8px_24px_rgba(0,0,0,0.45)]'
+            }">
+              <div class="space-y-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2">
+                    <span class="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 border ${
+                      page.locked
+                        ? 'bg-amber-500/10 text-amber-400 border-amber-500/25'
+                        : isActive
+                          ? 'bg-neutral-900 text-white border-neutral-700'
+                          : 'bg-neutral-950 text-neutral-300 border-neutral-800'
+                    }">${page.icon('w-4 h-4')}</span>
+                    <span class="font-mono text-[11px] font-bold text-neutral-500">HAL ${page.step}</span>
+                  </div>
+                  ${
+                    isActive
+                      ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold border ${cfg.activeBadge}">Aktif</span>`
+                      : `<span class="text-[10px] font-semibold text-neutral-500 truncate max-w-[105px]">${escapeHtml(page.meta)}</span>`
+                  }
+                </div>
+                <div>
+                  <h4 class="font-bold text-sm text-white">${escapeHtml(page.title)}</h4>
+                  <p class="text-xs text-neutral-400 mt-1 leading-relaxed">${escapeHtml(page.desc)}</p>
+                </div>
+              </div>
+              <div class="pt-2.5 border-t border-neutral-800/90">
+                <button type="button" onclick="navigateTo('${page.portal}','${page.id}')" class="inline-flex items-center gap-1 text-xs font-bold transition-all duration-200 hover:translate-x-0.5 ${
+                  page.locked ? 'text-amber-400 hover:text-amber-300' : cfg.ctaText
+                }">
+                  ${escapeHtml(page.cta)} ${ICONS.chevronRight('w-3.5 h-3.5')}
+                </button>
+              </div>
+            </div>`;
+        })
+        .join('');
+
+      const dotsHtml = cfg.pages
+        .map(
+          (page) =>
+            `<span class="h-1 rounded-full transition-all duration-300 ${cfg.activeTab === page.id ? `w-5 ${cfg.accentDot}` : 'w-1.5 bg-neutral-700'}"></span>`
+        )
+        .join('');
+
+      const switchBtns = [
+        { id: 'public', label: 'Halaman Publik', tab: 'home' },
+        { id: 'admin', label: 'Dashboard Admin', tab: 'grid' },
+        { id: 'tenant', label: 'Portal Penghuni', tab: 'home' },
+      ]
+        .map(
+          (p) => `
+        <button type="button" onclick="navigateTo('${p.id}','${p.tab}')" class="px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-all duration-200 ${
+            state.portal === p.id ? 'bg-white text-black border-white' : 'bg-neutral-950 text-neutral-300 border-neutral-800 hover:border-neutral-600 hover:text-white'
+          }">${p.label}</button>`
+        )
+        .join('');
+
+      document.getElementById('app-footer').innerHTML = `
+        <footer class="kosku-footer-enter mt-10 bg-[#0A0A0A] text-neutral-200 border-t border-neutral-800/90 overflow-hidden pb-24 md:pb-28">
+          <div class="kosku-marquee-wrap kosku-edge-fade border-b border-neutral-800/80 py-4 space-y-3 select-none overflow-hidden bg-neutral-950/80">
+            <div id="marquee-track-1" class="kosku-marquee-track-left ${pausedCls}">${row1Html}</div>
+            <div id="marquee-track-2" class="kosku-marquee-track-right ${pausedCls}">${row2Html}</div>
+          </div>
+
+          <div class="max-w-7xl mx-auto px-4 sm:px-6 pt-6 space-y-5">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-neutral-800/90">
+              <div class="flex items-center gap-2.5">
+                <span class="w-2 h-2 rounded-full ${cfg.accentDot}"></span>
+                <span class="text-xs font-extrabold uppercase tracking-wider text-white">${escapeHtml(cfg.badge)}</span>
+              </div>
+              <span class="text-[11px] text-neutral-400">Menu terpisah tiap halaman — klik atau geser kotak hitam untuk berpindah cepat</span>
+            </div>
+
+            <div class="flex md:grid md:grid-cols-4 gap-3.5 overflow-x-auto md:overflow-visible snap-x snap-mandatory scroll-smooth pb-2 kosku-no-scrollbar">
+              ${pageCardsHtml}
+            </div>
+
+            <div class="md:hidden flex items-center justify-center gap-1.5 text-[10px] text-neutral-500">
+              ${dotsHtml}<span class="ml-1">Geser untuk halaman lainnya</span>
+            </div>
+
+            <div class="pt-4 border-t border-neutral-800/90 grid sm:grid-cols-2 gap-3">
+              <div class="rounded-2xl bg-black border border-neutral-800 p-3.5 flex flex-col gap-2 shadow-[0_8px_24px_rgba(0,0,0,0.4)]">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-neutral-400">Pindah Portal KosKu</span>
+                <div class="flex flex-wrap gap-1.5">${switchBtns}</div>
+              </div>
+              <div class="rounded-2xl bg-black border border-neutral-800 p-3.5 flex items-center justify-between gap-3 shadow-[0_8px_24px_rgba(0,0,0,0.4)]">
+                <div class="min-w-0">
+                  <div class="text-[10px] font-bold uppercase tracking-wider text-neutral-400">Kontak &amp; Lokasi</div>
+                  <div class="text-xs font-semibold text-neutral-100 mt-1 truncate">Jl. Melati Raya No. 18 • 0812-3456-7890</div>
+                  <div class="text-[11px] text-neutral-500">Pengelola aktif 07.00–22.00 WIB</div>
+                </div>
+                <button type="button" onclick="openDefaultWaSheet()" class="shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-colors">
+                  ${ICONS.message('w-3.5 h-3.5')} WA Admin
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="max-w-7xl mx-auto px-4 sm:px-6 pt-5 mt-5 border-t border-neutral-800/80 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-neutral-400">
+            <p>© 2026 KosKu • Manajemen Kos 30 Kamar</p>
+            <button id="marquee-toggle-btn" type="button" onclick="toggleMarqueePause()" aria-label="${state.isMarqueePaused ? 'Putar teks berjalan' : 'Jeda teks berjalan'}" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-black hover:bg-neutral-900 border border-neutral-700 text-neutral-200 text-[11px] font-semibold transition-all duration-200">
+              ${state.isMarqueePaused ? `<span class="text-emerald-400">${ICONS.play('w-3 h-3')}</span><span>Putar Animasi</span>` : `<span class="text-amber-400">${ICONS.pause('w-3 h-3')}</span><span>Jeda Animasi</span>`}
+            </button>
+          </div>
+        </footer>`;
+    }
+
+    function syncMarqueePauseDom() {
+      const t1 = document.getElementById('marquee-track-1');
+      const t2 = document.getElementById('marquee-track-2');
+      const btn = document.getElementById('marquee-toggle-btn');
+      if (t1) t1.classList.toggle('kosku-marquee-paused', state.isMarqueePaused);
+      if (t2) t2.classList.toggle('kosku-marquee-paused', state.isMarqueePaused);
+      if (btn) {
+        btn.setAttribute('aria-label', state.isMarqueePaused ? 'Putar teks berjalan' : 'Jeda teks berjalan');
+        btn.innerHTML = state.isMarqueePaused
+          ? `<span class="text-emerald-400">${ICONS.play('w-3 h-3')}</span><span>Putar Animasi</span>`
+          : `<span class="text-amber-400">${ICONS.pause('w-3 h-3')}</span><span>Jeda Animasi</span>`;
+      }
+    }
+
+    // ------------------------------------------------------------------------
+    // 12. RENDER FLOATING WA MOBILE & BOTTOM APP DOCK ALA IG / YOUTUBE
+    // ------------------------------------------------------------------------
+    function renderMobileWaFab() {
+      document.getElementById('mobile-wa-fab').innerHTML =
+        state.portal === 'public'
+          ? `<button type="button" onclick="openDefaultWaSheet()" aria-label="WhatsApp Admin KosKu" class="md:hidden fixed bottom-[5.25rem] right-4 z-30 w-12 h-12 rounded-full bg-emerald-600 text-white shadow-lg flex items-center justify-center active:scale-95 transition-transform">
+              ${ICONS.message('w-6 h-6')}
+            </button>`
+          : '';
+    }
+
+    function renderAppDock() {
+      const stats = computeStats();
+      const accountMeta = getAccountMeta();
+      const tenantRoom = getCurrentTenantRoom();
+      const isQuickOpen = state.activeSheet === 'quick';
+      const isAccOpen = state.activeSheet === 'account';
+
+      let slots = [];
+      if (state.portal === 'public') {
+        slots = [
+          { label: 'Beranda', icon: 'home', active: state.publicTab === 'home', action: "navigateTo('public','home')" },
+          { label: 'Kamar', icon: 'rooms', active: state.publicTab === 'rooms', action: "navigateTo('public','rooms')" },
+          { type: 'create', aria: 'Booking atau Jadwal Survei' },
+          { label: 'Info', icon: 'info', active: state.publicTab === 'info', action: "navigateTo('public','info')" },
+          { type: 'account', label: accountMeta.label, active: isAccOpen },
+        ];
+      } else if (state.portal === 'admin') {
+        slots = [
+          { label: 'Grid', icon: 'grid', active: state.adminTab === 'grid', action: "navigateTo('admin','grid')" },
+          { label: 'Penghuni', icon: 'tenants', active: state.adminTab === 'tenants', action: "navigateTo('admin','tenants')" },
+          { type: 'create', aria: 'Aksi Cepat Admin' },
+          { label: 'Tiket', icon: 'tickets', active: state.adminTab === 'tickets', badge: stats.activeTickets + stats.pendingSurveys, action: "navigateTo('admin','tickets')" },
+          { type: 'account', label: accountMeta.label, active: isAccOpen },
+        ];
+      } else {
+        const hasUnpaid = tenantRoom.status !== 'Lunas' && tenantRoom.status !== 'Menunggu Verifikasi';
+        slots = [
+          { label: 'Beranda', icon: 'home', active: state.tenantTab === 'home', action: "navigateTo('tenant','home')" },
+          { label: 'Tagihan', icon: 'bills', active: state.tenantTab === 'bills', dot: hasUnpaid, action: "navigateTo('tenant','bills')" },
+          { type: 'create', aria: 'Aksi Cepat Penghuni' },
+          { label: 'Info', icon: 'announcements', active: state.tenantTab === 'info', action: "navigateTo('tenant','info')" },
+          { type: 'account', label: accountMeta.label, active: isAccOpen },
+        ];
+      }
+
+      const itemsHtml = slots
+        .map((item) => {
+          if (item.type === 'create') {
+            return `
+              <div class="flex items-center justify-center">
+                <button type="button" onclick="openQuickActionSheet()" aria-label="${escapeHtml(item.aria)}" class="w-11 h-9 rounded-full flex items-center justify-center transition-all duration-200 active:scale-90 shadow-sm ${
+                  isQuickOpen ? 'bg-emerald-600 text-white rotate-45' : 'bg-slate-900 hover:bg-emerald-700 text-white'
+                }">${ICONS.plus('w-5 h-5', 2.4)}</button>
+              </div>`;
+          }
+          if (item.type === 'account') {
+            return `
+              <button type="button" onclick="openAccountSheet()" class="h-full flex flex-col items-center justify-center gap-0.5 active:scale-95 transition-transform">
+                <span class="w-[26px] h-[26px] rounded-full text-[10px] font-extrabold flex items-center justify-center transition-all ${accountMeta.bg} ${
+                  item.active ? 'ring-2 ring-slate-950 ring-offset-2 ring-offset-white' : 'ring-1 ring-slate-300'
+                }">${escapeHtml(accountMeta.initials)}</span>
+                <span class="text-[10px] leading-none mt-0.5 ${item.active ? 'font-bold text-slate-950' : 'font-medium text-slate-500'}">${escapeHtml(item.label)}</span>
+              </button>`;
+          }
+          const badgeHtml =
+            item.badge > 0
+              ? `<span class="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-bold flex items-center justify-center ring-2 ring-white">${item.badge > 9 ? '9+' : item.badge}</span>`
+              : item.dot
+                ? `<span class="absolute -top-0.5 -right-1 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white"></span>`
+                : '';
+          return `
+            <button type="button" onclick="${item.action}" class="relative h-full flex flex-col items-center justify-center gap-1 transition-colors active:scale-95 ${
+              item.active ? 'text-slate-950' : 'text-slate-500 hover:text-slate-800'
+            }">
+              <span class="relative flex items-center justify-center ${item.active ? 'kosku-nav-bounce' : ''}">
+                ${dockIconSvg(item.icon, item.active)}${badgeHtml}
+              </span>
+              <span class="text-[10px] leading-none ${item.active ? 'font-bold text-slate-950' : 'font-medium text-slate-500'}">${escapeHtml(item.label)}</span>
+            </button>`;
+        })
+        .join('');
+
+      document.getElementById('app-dock').innerHTML = `<div class="max-w-lg mx-auto grid grid-cols-5 items-center h-[58px] md:h-[54px] px-1">${itemsHtml}</div>`;
+    }
+
+    // ------------------------------------------------------------------------
+    // 13. RENDER UTAMA
+    // ------------------------------------------------------------------------
+    function renderAll(forceFooter = false) {
+      renderHeader();
+      const mainEl = document.getElementById('app-main');
+      if (state.portal === 'public') mainEl.innerHTML = renderPublicPortal();
+      else if (state.portal === 'admin') mainEl.innerHTML = renderAdminPortal();
+      else mainEl.innerHTML = renderTenantPortal();
+      renderFooter(forceFooter);
+      renderMobileWaFab();
+      renderAppDock();
+    }
+
+    // ------------------------------------------------------------------------
+    // 14. SISTEM BOTTOM SHEET / MODAL
+    // ------------------------------------------------------------------------
+    function openSheet(type, title, subtitle, bodyHtml) {
+      state.activeSheet = type;
+      const overlay = document.getElementById('sheet-overlay');
+      document.getElementById('sheet-title').textContent = title || '';
+      const subEl = document.getElementById('sheet-subtitle');
+      subEl.textContent = subtitle || '';
+      subEl.classList.toggle('hidden', !subtitle);
+      document.getElementById('sheet-body').innerHTML = bodyHtml;
+      overlay.classList.remove('hidden');
+      document.body.style.overflow = 'hidden';
+      renderAppDock();
+    }
+
+    function closeSheet() {
+      state.activeSheet = null;
+      document.getElementById('sheet-overlay').classList.add('hidden');
+      document.body.style.overflow = '';
+      renderAppDock();
+    }
+
+    function sheetRow(iconBg, iconHtml, title, desc, onClickJs) {
+      return `
+        <button type="button" onclick="${onClickJs}" class="w-full p-3.5 rounded-2xl bg-slate-50 hover:bg-emerald-50 border border-slate-200/80 flex items-center gap-3.5 text-left transition-colors">
+          <span class="w-11 h-11 rounded-full ${iconBg} text-white flex items-center justify-center shrink-0">${iconHtml}</span>
+          <div class="flex-1 min-w-0">
+            <div class="font-bold text-sm text-slate-900">${escapeHtml(title)}</div>
+            <div class="text-xs text-slate-500">${escapeHtml(desc)}</div>
+          </div>
+          <span class="text-slate-400 shrink-0">${ICONS.chevronRight('w-4 h-4')}</span>
+        </button>`;
+    }
+
+    function openQuickActionSheet() {
+      const stats = computeStats();
+      const tenantRoom = getCurrentTenantRoom();
+      let html = '';
+      let title = 'Booking & Survei Cepat';
+
+      if (state.portal === 'public') {
+        html = `
+          <div class="space-y-2">
+            ${sheetRow('bg-emerald-600', ICONS.qr('w-5 h-5'), 'Booking DP Kamar', 'Kunci kamar kosong pilihan selama 24 jam', 'openFirstEmptyBooking()')}
+            ${sheetRow('bg-slate-900', ICONS.calendar('w-5 h-5'), 'Jadwalkan Survei Lokasi', 'Pilih tanggal & jam kunjungan ke KosKu', "closeSheet();navigateTo('public','survey')")}
+            ${sheetRow('bg-teal-600', ICONS.message('w-5 h-5'), 'Chat WhatsApp Admin', 'Tanya cepat fasilitas & ketersediaan kamar', 'openDefaultWaSheet()')}
+          </div>`;
+      } else if (state.portal === 'admin') {
+        title = 'Aksi Cepat Admin';
+        const ownerRows =
+          state.adminRole === 'owner'
+            ? sheetRow('bg-emerald-600', ICONS.plus('w-5 h-5'), 'Catat Transaksi Keuangan', 'Tambah pemasukan atau pengeluaran baru', 'openAddTrxSheet()') +
+              sheetRow('bg-slate-900', ICONS.wallet('w-5 h-5'), 'Buka Laporan Keuangan', 'Arus kas, verifikasi bayar & ekspor CSV', "closeSheet();navigateTo('admin','finance')")
+            : '';
+        html = `
+          <div class="space-y-2">
+            ${ownerRows}
+            ${sheetRow('bg-amber-500', ICONS.pkg('w-5 h-5'), 'Catat Paket / Ubah Status Kamar', 'Pilih nomor kamar dari grid 30 unit', "closeSheet();navigateTo('admin','grid')")}
+            ${sheetRow('bg-rose-500', ICONS.wrench('w-5 h-5'), 'Survei & Tiket Perbaikan', `${stats.pendingSurveys} survei • ${stats.activeTickets} tiket aktif`, "closeSheet();navigateTo('admin','tickets')")}
+          </div>`;
+      } else {
+        title = 'Layanan Cepat Penghuni';
+        const payOrReceipt =
+          tenantRoom.status !== 'Lunas'
+            ? sheetRow('bg-emerald-600', ICONS.qr('w-5 h-5'), 'Bayar Tagihan QRIS / VA', `${formatRupiah(tenantRoom.price)} • Kamar ${padRoom(tenantRoom.number)}`, 'openQrisSheet()')
+            : sheetRow('bg-emerald-600', ICONS.fileText('w-5 h-5'), 'Cetak Kwitansi Digital', 'Bukti resmi lunas periode aktif', `openReceiptByRoom(${tenantRoom.number})`);
+        html = `
+          <div class="space-y-2">
+            ${payOrReceipt}
+            ${sheetRow('bg-amber-500', ICONS.wrench('w-5 h-5'), 'Lapor Kerusakan Kamar', 'Kirim tiket AC, air, listrik, atau WiFi', "closeSheet();navigateTo('tenant','report')")}
+            ${sheetRow('bg-teal-600', ICONS.message('w-5 h-5'), 'Chat Pengelola KosKu', 'Respon cepat via WhatsApp', 'openDefaultWaSheet()')}
+          </div>`;
+      }
+
+      openSheet('quick', title, 'Pilih tindakan yang ingin Anda lakukan.', html);
+    }
+
+    function openAccountSheet() {
+      const stats = computeStats();
+      const accountMeta = getAccountMeta();
+      const tenantRoom = getCurrentTenantRoom();
+      const activeTenants = getActiveTenantRooms();
+
+      const accounts = [
+        { title: 'Halaman Publik', desc: `Calon penghuni • ${stats.available} kamar kosong`, initials: 'KK', bg: 'bg-gradient-to-br from-emerald-600 to-teal-700 text-white', active: state.portal === 'public', action: "closeSheet();navigateTo('public','home')" },
+        { title: 'Admin — Pemilik KosKu', desc: 'Akses penuh grid 30 kamar & keuangan', initials: 'PM', bg: 'bg-slate-900 text-white', active: state.portal === 'admin' && state.adminRole === 'owner', action: "state.adminRole='owner';closeSheet();navigateTo('admin','grid')" },
+        { title: 'Admin — Penjaga Kos', desc: 'Operasional harian, paket & keluhan', initials: 'PJ', bg: 'bg-amber-600 text-white', active: state.portal === 'admin' && state.adminRole === 'staff', action: "state.adminRole='staff';closeSheet();navigateTo('admin','grid')" },
+        { title: `Portal Penghuni (${tenantRoom.tenant})`, desc: `Kamar ${padRoom(tenantRoom.number)} • ${tenantRoom.status}`, initials: getInitials(tenantRoom.tenant), bg: 'bg-gradient-to-br from-teal-600 to-emerald-800 text-white', active: state.portal === 'tenant', action: "closeSheet();navigateTo('tenant','home')" },
+      ]
+        .map(
+          (acc) => `
+        <button type="button" onclick="${acc.action}" class="w-full p-3 rounded-2xl border flex items-center gap-3 text-left transition-colors ${
+            acc.active ? 'bg-emerald-50 border-emerald-300' : 'bg-white border-slate-200 hover:bg-slate-50'
+          }">
+          <span class="w-10 h-10 rounded-full text-xs font-extrabold flex items-center justify-center shrink-0 ${acc.bg}">${escapeHtml(acc.initials)}</span>
+          <div class="flex-1 min-w-0">
+            <div class="font-bold text-sm text-slate-900 truncate">${escapeHtml(acc.title)}</div>
+            <div class="text-xs text-slate-500 truncate">${escapeHtml(acc.desc)}</div>
+          </div>
+          ${acc.active ? `<span class="text-emerald-600 shrink-0">${ICONS.checkCircle('w-5 h-5')}</span>` : `<span class="text-slate-400 shrink-0">${ICONS.chevronRight('w-4 h-4')}</span>`}
+        </button>`
+        )
+        .join('');
+
+      const tenantSwitcher =
+        state.portal === 'tenant'
+          ? `<div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-1.5">
+              <label class="block text-[11px] font-bold text-slate-600 uppercase">Ganti Simulasi Kamar Penghuni</label>
+              <select onchange="selectTenantRoom(Number(this.value))" class="text-base w-full h-10 px-3 rounded-xl bg-white border border-slate-300 font-semibold text-slate-800">
+                ${activeTenants.map((r) => `<option value="${r.number}" ${r.number === state.selectedTenantRoom ? 'selected' : ''}>Kamar ${padRoom(r.number)} — ${escapeHtml(r.tenant)} (${escapeHtml(r.status)})</option>`).join('')}
+              </select>
+            </div>`
+          : '';
+
+      openSheet(
+        'account',
+        'Beralih Portal & Akun',
+        `${accountMeta.title} • ${accountMeta.subtitle}`,
+        `<div class="space-y-3">
+          <div class="space-y-2">${accounts}</div>
+          ${tenantSwitcher}
+          <button type="button" onclick="openDefaultWaSheet()" class="w-full h-11 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold flex items-center justify-center gap-2">
+            <span class="text-emerald-400">${ICONS.message('w-4 h-4')}</span> Bantuan WhatsApp Admin
+          </button>
+        </div>`
+      );
+    }
+
+    function openPublicRoomDetail(roomNum) {
+      const r = state.rooms.find((x) => x.number === roomNum);
+      if (!r) return;
+      const actionBtn =
+        r.status === 'Kosong'
+          ? `<button type="button" onclick="openBookingSheet(${r.number},'DP')" class="flex-1 h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold">Booking DP</button>`
+          : `<button type="button" onclick="openWaSheet('Kabari Saat Kosong','Halo Admin KosKu, mohon kabari saya bila Kamar ${padRoom(r.number)} sudah tersedia.')" class="flex-1 h-11 rounded-xl bg-slate-900 text-white text-sm font-bold">Waitlist WA</button>`;
+
+      openSheet(
+        'detail',
+        `Kamar ${padRoom(r.number)} — ${r.type}`,
+        `Lantai ${r.floor} • Ukuran ${r.size}`,
+        `<div class="space-y-4">
+          ${renderRoomCover(r.type, r.number, 'w-full h-44 rounded-2xl')}
+          <div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2">
+            <div>
+              <div class="text-[11px] font-bold text-emerald-800">Harga Sewa / Bulan</div>
+              <div class="text-xl font-extrabold text-emerald-950">${formatRupiah(r.price)}</div>
+            </div>
+            <div class="text-right">
+              <div class="text-[11px] text-slate-600">Deposit Awal</div>
+              <div class="text-sm font-extrabold text-slate-900">${formatRupiah(r.deposit)}</div>
+            </div>
+          </div>
+          <div>
+            <div class="text-xs font-bold uppercase text-slate-500 mb-2">Fasilitas Kamar</div>
+            <div class="flex flex-wrap gap-1.5">
+              ${r.facilities.map((f) => `<span class="px-3 py-1 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold">${escapeHtml(f)}</span>`).join('')}
+            </div>
+          </div>
+          <div class="flex gap-2 pt-2">
+            <button type="button" onclick="closeSheet()" class="flex-1 h-11 rounded-xl border border-slate-300 text-sm font-bold text-slate-700 hover:bg-slate-50">Tutup</button>
+            ${actionBtn}
+          </div>
+        </div>`
+      );
+    }
+
+    function openFirstEmptyBooking() {
+      const firstEmpty = state.rooms.find((r) => r.status === 'Kosong');
+      if (firstEmpty) openBookingSheet(firstEmpty.number, 'DP');
+      else {
+        closeSheet();
+        notify('Saat ini semua 30 kamar sedang terisi.', 'warning');
+      }
+    }
+
+    function openBookingSheet(roomNum, mode = 'DP') {
+      state.bookingRoomNumber = roomNum;
+      state.bookingMode = mode;
+      openSheet(
+        'booking',
+        `${mode === 'DP' ? 'Booking DP' : 'Jadwal Survei'} Kamar ${padRoom(roomNum)}`,
+        'Booking DP akan langsung mengunci kamar selama 24 jam di Dashboard Admin.',
+        `<form onsubmit="submitBookingForm(event)" class="space-y-3.5">
+          <div class="grid grid-cols-2 gap-2 bg-slate-100 p-1 rounded-xl">
+            <button id="bk-mode-DP" type="button" onclick="setBookingMode('DP')" class="py-2 rounded-lg text-xs font-bold transition-colors ${mode === 'DP' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'}">Booking DP (24 Jam)</button>
+            <button id="bk-mode-Survei" type="button" onclick="setBookingMode('Survei')" class="py-2 rounded-lg text-xs font-bold transition-colors ${mode === 'Survei' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'}">Jadwal Survei</button>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Nama Lengkap</label>
+            <input id="bk-name" required type="text" placeholder="Nama calon penghuni" class="text-base sm:text-sm w-full h-11 px-3.5 rounded-xl bg-slate-50 border border-slate-300" />
+          </div>
+          <div class="grid sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">No. WhatsApp</label>
+              <input id="bk-phone" required type="tel" placeholder="0812xxxxxxxx" class="text-base sm:text-sm w-full h-11 px-3.5 rounded-xl bg-slate-50 border border-slate-300" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">Tanggal</label>
+              <input id="bk-date" required type="date" value="2026-12-28" class="text-base sm:text-sm w-full h-11 px-3.5 rounded-xl bg-slate-50 border border-slate-300" />
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Catatan (Opsional)</label>
+            <textarea id="bk-note" rows="2" placeholder="Jam kedatangan atau catatan khusus..." class="text-base sm:text-sm w-full p-3 rounded-xl bg-slate-50 border border-slate-300"></textarea>
+          </div>
+          <div class="flex gap-2 pt-1">
+            <button type="button" onclick="closeSheet()" class="flex-1 h-11 rounded-xl border border-slate-300 text-sm font-bold text-slate-700">Batal</button>
+            <button id="bk-submit-btn" type="submit" class="flex-1 h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold">${mode === 'DP' ? 'Kunci Kamar' : 'Kirim Survei'}</button>
+          </div>
+        </form>`
+      );
+    }
+
+    function setBookingMode(mode) {
+      state.bookingMode = mode;
+      document.getElementById('sheet-title').textContent = `${mode === 'DP' ? 'Booking DP' : 'Jadwal Survei'} Kamar ${padRoom(state.bookingRoomNumber)}`;
+      const dpBtn = document.getElementById('bk-mode-DP');
+      const svBtn = document.getElementById('bk-mode-Survei');
+      if (dpBtn) dpBtn.className = `py-2 rounded-lg text-xs font-bold transition-colors ${mode === 'DP' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'}`;
+      if (svBtn) svBtn.className = `py-2 rounded-lg text-xs font-bold transition-colors ${mode === 'Survei' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'}`;
+      const subBtn = document.getElementById('bk-submit-btn');
+      if (subBtn) subBtn.textContent = mode === 'DP' ? 'Kunci Kamar' : 'Kirim Survei';
+    }
+
+    function openAdminRoomSheet(roomNum) {
+      const r = state.rooms.find((x) => x.number === roomNum);
+      if (!r) return;
+      const pkgBox = r.tenant
+        ? `<div class="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 space-y-2">
+            <div class="text-xs font-bold text-amber-900 flex items-center gap-1.5">${ICONS.pkg('w-4 h-4')} Catat Paket Datang</div>
+            <div class="flex flex-col sm:flex-row gap-2">
+              <select id="adm-pkg-courier" class="text-base sm:text-xs h-10 px-2.5 rounded-xl bg-white border border-amber-200 font-semibold">
+                <option>J&amp;T Express</option><option>JNE</option><option>Shopee Xpress</option><option>SiCepat</option>
+              </select>
+              <input id="adm-pkg-desc" type="text" placeholder="Keterangan paket..." class="text-base sm:text-xs flex-1 h-10 px-3 rounded-xl bg-white border border-amber-200" />
+              <button type="button" onclick="addPackageFromSheet(${r.number})" class="px-3 h-10 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold">Simpan</button>
+            </div>
+          </div>`
+        : '';
+
+      const quickPaid = ['Jatuh Tempo', 'Menunggak', 'Menunggu Verifikasi'].includes(r.status)
+        ? `<button type="button" onclick="updateRoomStatus(${r.number},'Lunas')" class="flex-1 h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Tandai Lunas</button>`
+        : '';
+      const quickWa = r.tenant
+        ? `<button type="button" onclick="openWaReminderForRoom(${r.number})" class="flex-1 h-11 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold">Kirim Pengingat WA</button>`
+        : '';
+
+      openSheet(
+        'admin-room',
+        `Kelola Kamar ${padRoom(r.number)}`,
+        `Lantai ${r.floor} • ${r.type} • ${formatRupiah(r.price)}/bln`,
+        `<div class="space-y-4">
+          <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-1.5 text-xs sm:text-sm">
+            <div class="flex justify-between gap-2"><span class="text-slate-500">Penghuni</span><span class="font-bold text-slate-900">${escapeHtml(r.tenant || 'Kosong')}</span></div>
+            <div class="flex justify-between gap-2"><span class="text-slate-500">No. HP</span><span class="font-semibold text-slate-800">${escapeHtml(r.phone || '-')}</span></div>
+            <div class="flex justify-between gap-2"><span class="text-slate-500">Kontak Darurat</span><span class="font-semibold text-slate-800">${escapeHtml(r.emergencyContact || '-')}</span></div>
+            <div class="flex justify-between gap-2"><span class="text-slate-500">Plat Kendaraan</span><span class="font-semibold text-slate-800">${escapeHtml(r.vehiclePlate)}</span></div>
+            <div class="flex justify-between gap-2"><span class="text-slate-500">Deposit</span><span class="font-bold text-emerald-700">${formatRupiah(r.deposit)}</span></div>
+            <div class="flex justify-between gap-2"><span class="text-slate-500">Arsip KTP</span><span class="font-bold ${r.ktpStored ? 'text-emerald-700' : 'text-slate-400'}">${r.ktpStored ? 'Tersimpan 🔒' : '-'}</span></div>
+          </div>
+          <div class="space-y-2">
+            <label class="block text-xs font-bold uppercase text-slate-500">Ubah Status Kamar</label>
+            <div class="flex gap-2">
+              <select id="adm-status-draft" class="text-base sm:text-sm flex-1 h-11 px-3 rounded-xl bg-white border border-slate-300 font-semibold">
+                ${Object.keys(STATUS_META).map((st) => `<option value="${st}" ${r.status === st ? 'selected' : ''}>${st}</option>`).join('')}
+              </select>
+              <button type="button" onclick="saveAdminRoomStatus(${r.number})" class="px-4 h-11 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold">Simpan</button>
+            </div>
+          </div>
+          ${pkgBox}
+          <div class="flex flex-wrap gap-2">${quickPaid}${quickWa}</div>
+        </div>`
+      );
+    }
+
+    function openAddTrxSheet() {
+      state.trxTypeDraft = 'expense';
+      openSheet(
+        'trx',
+        'Catat Transaksi Keuangan',
+        'Otomatis memperbarui total pemasukan, pengeluaran, dan laba bersih.',
+        `<form onsubmit="submitTrxForm(event)" class="space-y-3.5">
+          <div class="grid grid-cols-2 gap-2 bg-slate-100 p-1 rounded-xl">
+            <button id="trx-btn-expense" type="button" onclick="setTrxType('expense')" class="py-2 rounded-lg text-xs font-bold bg-rose-600 text-white">Pengeluaran</button>
+            <button id="trx-btn-income" type="button" onclick="setTrxType('income')" class="py-2 rounded-lg text-xs font-bold text-slate-600">Pemasukan</button>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Kategori</label>
+            <select id="trx-category" class="text-base sm:text-sm w-full h-11 px-3 rounded-xl bg-slate-50 border border-slate-300">
+              ${buildTrxCategoryOptions('expense')}
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Nominal (Rp)</label>
+            <input id="trx-amount" required type="number" min="1000" placeholder="250000" class="text-base sm:text-sm w-full h-11 px-3.5 rounded-xl bg-slate-50 border border-slate-300" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Catatan</label>
+            <input id="trx-note" required type="text" placeholder="Contoh: Pembelian lampu koridor lantai 2" class="text-base sm:text-sm w-full h-11 px-3.5 rounded-xl bg-slate-50 border border-slate-300" />
+          </div>
+          <div class="flex gap-2 pt-1">
+            <button type="button" onclick="closeSheet()" class="flex-1 h-11 rounded-xl border border-slate-300 text-sm font-bold text-slate-700">Batal</button>
+            <button type="submit" class="flex-1 h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold">Simpan</button>
+          </div>
+        </form>`
+      );
+    }
+
+    function buildTrxCategoryOptions(type) {
+      const list =
+        type === 'expense'
+          ? ['Listrik Area Umum', 'PDAM', 'WiFi', 'Gaji Penjaga', 'Biaya Servis', 'Lainnya']
+          : ['Tambahan Lain', 'Sewa Parkir Mobil', 'Denda Keterlambatan', 'Layanan Laundry'];
+      return list.map((c) => `<option value="${c}">${c}</option>`).join('');
+    }
+
+    function setTrxType(type) {
+      state.trxTypeDraft = type;
+      document.getElementById('trx-btn-expense').className = `py-2 rounded-lg text-xs font-bold ${type === 'expense' ? 'bg-rose-600 text-white' : 'text-slate-600'}`;
+      document.getElementById('trx-btn-income').className = `py-2 rounded-lg text-xs font-bold ${type === 'income' ? 'bg-emerald-600 text-white' : 'text-slate-600'}`;
+      document.getElementById('trx-category').innerHTML = buildTrxCategoryOptions(type);
+    }
+
+    function openQrisSheet() {
+      const r = getCurrentTenantRoom();
+      const va = `88010812345600${padRoom(r.number)}`;
+      openSheet(
+        'qris',
+        'Bayar Tagihan QRIS / VA',
+        `Kamar ${padRoom(r.number)} • ${formatRupiah(r.price)}`,
+        `<div class="space-y-4 text-center">
+          <div class="mx-auto w-44 h-44 bg-white border-2 border-slate-900 rounded-2xl p-3 flex items-center justify-center">
+            <svg viewBox="0 0 100 100" class="w-full h-full" aria-label="Kode QRIS Simulasi">
+              <rect x="4" y="4" width="26" height="26" fill="none" stroke="#0F172A" stroke-width="5"></rect>
+              <rect x="11" y="11" width="12" height="12" fill="#0F172A"></rect>
+              <rect x="70" y="4" width="26" height="26" fill="none" stroke="#0F172A" stroke-width="5"></rect>
+              <rect x="77" y="11" width="12" height="12" fill="#0F172A"></rect>
+              <rect x="4" y="70" width="26" height="26" fill="none" stroke="#0F172A" stroke-width="5"></rect>
+              <rect x="11" y="77" width="12" height="12" fill="#0F172A"></rect>
+              <rect x="40" y="12" width="10" height="10" fill="#059669"></rect>
+              <rect x="40" y="38" width="20" height="20" fill="#0F172A"></rect>
+              <rect x="68" y="44" width="12" height="12" fill="#059669"></rect>
+              <rect x="42" y="70" width="14" height="14" fill="#0F172A"></rect>
+              <rect x="72" y="72" width="20" height="20" fill="#0F172A"></rect>
+            </svg>
+          </div>
+          <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between text-left gap-2">
+            <div>
+              <div class="text-[11px] text-slate-500">Virtual Account KosKu</div>
+              <div class="font-mono font-bold text-sm text-slate-900">8801 0812 3456 00${padRoom(r.number)}</div>
+            </div>
+            <button type="button" onclick="copyText('${va}','Nomor VA')" class="px-3 py-1.5 rounded-xl bg-emerald-100 text-emerald-800 text-xs font-bold inline-flex items-center gap-1">${ICONS.copy('w-3.5 h-3.5')} Salin</button>
+          </div>
+          <button type="button" onclick="markTenantPaid('qris')" class="w-full h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold">Saya Sudah Bayar</button>
+        </div>`
+      );
+    }
+
+    function openWaSheet(title, message) {
+      openSheet(
+        'wa',
+        title || 'Chat WhatsApp',
+        'Admin KosKu • 0812-3456-7890',
+        `<div class="space-y-4">
+          <textarea id="wa-msg-box" rows="4" class="text-base sm:text-sm w-full p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-slate-800">${escapeHtml(message)}</textarea>
+          <div class="flex gap-2">
+            <button type="button" onclick="copyText(document.getElementById('wa-msg-box').value,'Pesan WhatsApp')" class="flex-1 h-11 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-bold inline-flex items-center justify-center gap-1.5">${ICONS.copy('w-4 h-4')} Salin</button>
+            <button type="button" onclick="closeSheet();notify('Pesan simulasi dikirim ke WhatsApp!','success')" class="flex-1 h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold">Buka WhatsApp</button>
+          </div>
+        </div>`
+      );
+    }
+
+    function openDefaultWaSheet() {
+      const tenantRoom = getCurrentTenantRoom();
+      const msg =
+        state.portal === 'tenant'
+          ? `Halo Pengelola KosKu, saya ${tenantRoom.tenant || 'penghuni'} dari Kamar ${padRoom(tenantRoom.number)}.`
+          : 'Halo Admin KosKu, saya ingin bertanya tentang ketersediaan kamar.';
+      openWaSheet('Chat Admin KosKu', msg);
+    }
+
+    function openWaReminderForRoom(roomNum) {
+      const r = state.rooms.find((x) => x.number === roomNum);
+      if (!r) return;
+      openWaSheet(
+        `Pengingat Tagihan Kamar ${padRoom(r.number)}`,
+        `Halo ${r.tenant}, mengingatkan tagihan sewa Kamar ${padRoom(r.number)} sebesar ${formatRupiah(r.price)} jatuh tempo ${r.dueDate}. Terima kasih!`
+      );
+    }
+
+    function openWaSurveyConfirm(id) {
+      const s = state.surveys.find((x) => x.id === id);
+      if (!s) return;
+      openWaSheet(
+        `Konfirmasi Survei ${s.name}`,
+        `Halo ${s.name}, konfirmasi jadwal survei Kamar ${padRoom(s.room)} di KosKu pada ${s.date} pukul ${s.time}. Sampai jumpa!`
+      );
+    }
+
+    function openReceiptSheet(tenant, roomStr, period, amount, ref) {
+      state.currentReceipt = { tenant, room: roomStr, period, amount, ref };
+      document.getElementById('printable-receipt').innerHTML = `
+        <div class="max-w-lg mx-auto border border-slate-300 rounded-2xl p-6 space-y-4">
+          <div class="flex items-start justify-between border-b border-slate-200 pb-4">
+            <div>
+              <div class="text-xs font-bold uppercase text-emerald-700">Kwitansi Resmi Pembayaran</div>
+              <h1 class="text-2xl font-extrabold">KosKu</h1>
+              <p class="text-xs text-slate-500">Jl. Melati Raya No. 18 • 0812-3456-7890</p>
+            </div>
+            <div class="text-right">
+              <div class="font-mono text-xs font-bold">${escapeHtml(ref)}</div>
+              <div class="text-xs font-bold text-emerald-700 mt-1">LUNAS</div>
+            </div>
+          </div>
+          <div class="space-y-2 text-sm">
+            <div class="flex justify-between"><span>Penghuni</span><strong>${escapeHtml(tenant)}</strong></div>
+            <div class="flex justify-between"><span>Unit Kamar</span><strong>Kamar ${escapeHtml(roomStr)}</strong></div>
+            <div class="flex justify-between"><span>Periode Sewa</span><strong>${escapeHtml(period)}</strong></div>
+            <div class="flex justify-between pt-3 border-t border-slate-200 text-base">
+              <strong>Total Dibayar</strong>
+              <strong class="text-emerald-700">${formatRupiah(amount)}</strong>
+            </div>
+          </div>
+        </div>`;
+
+      openSheet(
+        'receipt',
+        'Kwitansi Digital Resmi',
+        ref,
+        `<div class="space-y-4">
+          <div class="flex items-start justify-between border-b border-slate-200 pb-4">
+            <div>
+              <div class="text-[11px] font-bold uppercase text-emerald-700">Bukti Pembayaran Sewa</div>
+              <div class="text-2xl font-extrabold text-slate-900">KosKu</div>
+              <div class="text-xs text-slate-500">Jl. Melati Raya No. 18</div>
+            </div>
+            <span class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold">LUNAS</span>
+          </div>
+          <div class="space-y-2 text-sm">
+            <div class="flex justify-between"><span class="text-slate-500">Nama Penghuni</span><span class="font-bold text-slate-900">${escapeHtml(tenant)}</span></div>
+            <div class="flex justify-between"><span class="text-slate-500">Nomor Kamar</span><span class="font-bold text-slate-900">Kamar ${escapeHtml(roomStr)}</span></div>
+            <div class="flex justify-between"><span class="text-slate-500">Periode</span><span class="font-bold text-slate-900">${escapeHtml(period)}</span></div>
+            <div class="flex justify-between pt-3 border-t border-slate-200 text-base">
+              <span class="font-bold text-slate-900">Total Dibayar</span>
+              <span class="font-extrabold text-emerald-700">${formatRupiah(amount)}</span>
+            </div>
+          </div>
+          <div class="flex gap-2 pt-2">
+            <button type="button" onclick="closeSheet()" class="flex-1 h-11 rounded-xl border border-slate-300 text-sm font-bold text-slate-700">Tutup</button>
+            <button type="button" onclick="printReceipt()" class="flex-1 h-11 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold inline-flex items-center justify-center gap-1.5">${ICONS.printer('w-4 h-4')} Cetak PDF</button>
+          </div>
+        </div>`
+      );
+    }
+
+    function openReceiptByRoom(roomNum) {
+      const r = state.rooms.find((x) => x.number === roomNum);
+      if (!r) return;
+      openReceiptSheet(r.tenant || 'Penghuni', padRoom(r.number), 'Januari 2027', r.price, `KWT-2027-01-${padRoom(r.number)}`);
+    }
+
+    function openReceiptHistory(ref) {
+      const h = state.paymentHistory.find((x) => x.ref === ref);
+      const r = getCurrentTenantRoom();
+      if (!h) return;
+      openReceiptSheet(r.tenant || 'Penghuni', padRoom(r.number), h.period, h.amount, h.ref);
+    }
+
+    function printReceipt() {
+      try {
+        window.print();
+      } catch (e) {
+        notify('Gunakan fitur cetak browser untuk menyimpan PDF.', 'info');
+      }
+    }
+
+    // ------------------------------------------------------------------------
+    // 15. HANDLER NAVIGASI, FILTER, PAGINATION & AKSI BISNIS
+    // ------------------------------------------------------------------------
+    function navigateTo(nextPortal, nextTab) {
+      state.portal = nextPortal;
+      if (nextPortal === 'public' && nextTab) state.publicTab = nextTab;
+      if (nextPortal === 'admin' && nextTab) state.adminTab = nextTab;
+      if (nextPortal === 'tenant' && nextTab) state.tenantTab = nextTab;
+      if (state.activeSheet) closeSheet();
+      renderAll();
+      try {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } catch (e) {
+        window.scrollTo(0, 0);
+      }
+    }
+
+    function setPublicTab(tab) { state.publicTab = tab; renderAll(); }
+    function setPublicHomeSection(sec) { state.publicHomeSection = sec; renderAll(); }
+    function setPublicInfoTab(t) { state.publicInfoTab = t; renderAll(); }
+    function toggleAccordion(idx) { state.openAccordion = state.openAccordion === idx ? -1 : idx; renderAll(); }
+
+    function setPublicTypeFilter(t) { state.pubTypeFilter = t; state.publicRoomPage = 1; renderAll(); }
+    function setPublicFloorFilter(f) { state.pubFloorFilter = f; state.publicRoomPage = 1; renderAll(); }
+    function togglePubOnlyAvail(checked) { state.pubOnlyAvail = checked; state.publicRoomPage = 1; renderAll(); }
+    function onPubSearchInput(val) {
+      state.pubSearch = val;
+      state.publicRoomPage = 1;
+      const box = document.getElementById('public-rooms-results');
+      if (box) box.innerHTML = buildPublicRoomsResultsHtml();
+    }
+    function setPublicRoomPage(p) {
+      state.publicRoomPage = p;
+      const box = document.getElementById('public-rooms-results');
+      if (box) box.innerHTML = buildPublicRoomsResultsHtml();
+    }
+
+    function setAdminRole(role) {
+      state.adminRole = role;
+      notify(role === 'owner' ? 'Mode Pemilik aktif (akses penuh).' : 'Mode Penjaga Kos aktif (laporan keuangan dikunci).', 'info');
+      renderAll();
+    }
+    function setAdminTab(tab) { state.adminTab = tab; renderAll(); }
+    function setAdminFloorTab(f) { state.adminFloorTab = f; renderAll(); }
+    function setAdminFinanceTab(t) { state.adminFinanceTab = t; renderAll(); }
+    function setAdminTicketsTab(t) { state.adminTicketsTab = t; renderAll(); }
+    function onAdminSearchInput(val) {
+      state.adminSearch = val;
+      state.adminTenantPage = 1;
+      const box = document.getElementById('admin-tenants-results');
+      if (box) box.innerHTML = buildAdminTenantsResultsHtml();
+    }
+    function setAdminStatusFilter(st) {
+      state.adminStatusFilter = st;
+      state.adminTenantPage = 1;
+      const box = document.getElementById('admin-tenants-results');
+      if (box) box.innerHTML = buildAdminTenantsResultsHtml();
+    }
+    function setAdminTenantPage(p) {
+      state.adminTenantPage = p;
+      const box = document.getElementById('admin-tenants-results');
+      if (box) box.innerHTML = buildAdminTenantsResultsHtml();
+    }
+
+    function setTenantTab(tab) { state.tenantTab = tab; renderAll(); }
+    function setTenantReportTab(t) { state.tenantReportTab = t; renderAll(); }
+    function selectTenantRoom(num) {
+      state.selectedTenantRoom = num;
+      renderAll();
+      if (state.activeSheet === 'account') openAccountSheet();
+    }
+
+    function toggleMarqueePause() {
+      state.isMarqueePaused = !state.isMarqueePaused;
+      syncMarqueePauseDom();
+    }
+
+    function submitBookingForm(e) {
+      e.preventDefault();
+      const name = document.getElementById('bk-name').value.trim();
+      const phone = document.getElementById('bk-phone').value.trim();
+      const date = document.getElementById('bk-date').value;
+      const note = document.getElementById('bk-note').value.trim();
+      const roomNum = state.bookingRoomNumber;
+      if (!name || !phone || !roomNum) return;
+
+      if (state.bookingMode === 'DP') {
+        state.rooms = state.rooms.map((r) =>
+          r.number === roomNum ? { ...r, status: 'Dipesan', tenant: `${name} (DP)`, phone } : r
+        );
+        notify(`Booking DP berhasil! Kamar ${padRoom(roomNum)} terkunci selama 24 jam.`, 'success');
+      } else {
+        state.surveys.unshift({
+          id: `SRV-${String(state.surveys.length + 1).padStart(2, '0')}`,
+          name, phone, room: roomNum, date, time: '10:00 WIB',
+          note: note || 'Jadwal survei kamar.', status: 'Menunggu',
+        });
+        notify(`Jadwal survei Kamar ${padRoom(roomNum)} berhasil dikirim ke admin!`, 'success');
+      }
+      closeSheet();
+      renderAll();
+    }
+
+    function submitSurveyPageForm(e) {
+      e.preventDefault();
+      const roomVal = document.getElementById('sv-room').value;
+      const fallback = state.rooms.find((r) => r.status === 'Kosong')?.number || 3;
+      const roomNum = Number(roomVal) || fallback;
+      state.surveys.unshift({
+        id: `SRV-${String(state.surveys.length + 1).padStart(2, '0')}`,
+        name: document.getElementById('sv-name').value.trim(),
+        phone: document.getElementById('sv-phone').value.trim(),
+        room: roomNum,
+        date: document.getElementById('sv-date').value,
+        time: document.getElementById('sv-time').value,
+        note: document.getElementById('sv-note').value.trim() || 'Ingin melihat kamar secara langsung.',
+        status: 'Menunggu',
+      });
+      notify(`Jadwal survei Kamar ${padRoom(roomNum)} tercatat & langsung muncul di Dashboard Admin!`, 'success');
+      renderAll();
+    }
+
+    function saveAdminRoomStatus(roomNum) {
+      const sel = document.getElementById('adm-status-draft');
+      if (sel) updateRoomStatus(roomNum, sel.value);
+    }
+
+    function updateRoomStatus(roomNum, newStatus) {
+      state.rooms = state.rooms.map((r) => {
+        if (r.number !== roomNum) return r;
+        if (newStatus === 'Kosong') {
+          return { ...r, status: 'Kosong', tenant: null, phone: '', ktpStored: false, vehiclePlate: '-', startDate: '-', dueDate: '-' };
+        }
+        return { ...r, status: newStatus };
+      });
+      notify(`Status Kamar ${padRoom(roomNum)} diubah menjadi "${newStatus}".`, 'success');
+      if (state.activeSheet === 'admin-room') closeSheet();
+      renderAll();
+    }
+
+    function addPackageFromSheet(roomNum) {
+      const descEl = document.getElementById('adm-pkg-desc');
+      const courierEl = document.getElementById('adm-pkg-courier');
+      const desc = (descEl?.value || '').trim();
+      if (!desc) return;
+      state.packages.unshift({
+        id: `PKT-${Date.now()}`,
+        room: roomNum,
+        courier: courierEl?.value || 'J&T Express',
+        desc,
+        date: '24 Des 2026',
+        pickedUp: false,
+      });
+      if (descEl) descEl.value = '';
+      notify(`Paket masuk untuk Kamar ${padRoom(roomNum)} berhasil dicatat.`, 'success');
+      renderAll();
+    }
+
+    function submitTrxForm(e) {
+      e.preventDefault();
+      const amount = Number(document.getElementById('trx-amount').value);
+      if (!amount || amount <= 0) return;
+      state.transactions.unshift({
+        id: `TRX-${Date.now()}`,
+        type: state.trxTypeDraft,
+        date: '24 Des 2026',
+        category: document.getElementById('trx-category').value,
+        note: document.getElementById('trx-note').value.trim() || '-',
+        amount,
+      });
+      closeSheet();
+      notify('Transaksi keuangan baru berhasil disimpan!', 'success');
+      renderAll();
+    }
+
+    function exportFinanceCsv() {
+      try {
+        const header = 'Tanggal,Tipe,Kategori,Catatan,Nominal\n';
+        const rows = state.transactions
+          .map((t) => `"${t.date}","${t.type === 'income' ? 'Pemasukan' : 'Pengeluaran'}","${t.category}","${String(t.note).replace(/"/g, '""')}",${t.amount}`)
+          .join('\n');
+        const blob = new Blob([header + rows], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'rekap-keuangan-kosku-des-2026.csv';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+        notify('File CSV rekap keuangan berhasil diunduh.', 'success');
+      } catch (e) {
+        notify('Gagal mengunduh CSV di browser ini.', 'warning');
+      }
+    }
+
+    function setTicketStatus(id, status) {
+      state.tickets = state.tickets.map((t) => (t.id === id ? { ...t, status } : t));
+      notify(`Status tiket ${id} diperbarui menjadi "${status}".`, 'success');
+      renderAll();
+    }
+
+    function toggleSurveyStatus(id) {
+      let nextStatus = 'Selesai';
+      state.surveys = state.surveys.map((s) => {
+        if (s.id !== id) return s;
+        nextStatus = s.status === 'Selesai' ? 'Menunggu' : 'Selesai';
+        return { ...s, status: nextStatus };
+      });
+      notify(`Jadwal survei ${id} ditandai "${nextStatus}".`, 'info');
+      renderAll();
+    }
+
+    function togglePackagePicked(id) {
+      const target = state.packages.find((p) => p.id === id);
+      if (!target) return;
+      state.packages = state.packages.map((p) => (p.id === id ? { ...p, pickedUp: !p.pickedUp } : p));
+      notify(`Status paket Kamar ${padRoom(target.room)} diperbarui.`, 'info');
+      renderAll();
+    }
+
+    function submitTenantTicketForm(e) {
+      e.preventDefault();
+      const desc = document.getElementById('tk-desc').value.trim();
+      if (!desc) return;
+      const room = getCurrentTenantRoom();
+      state.tickets.unshift({
+        id: `TK-${104 + state.tickets.length}`,
+        room: room.number,
+        tenant: room.tenant || 'Penghuni',
+        category: document.getElementById('tk-category').value,
+        desc,
+        date: '24 Des 2026',
+        status: 'Dilaporkan',
+      });
+      state.tenantReportTab = 'history';
+      notify('Laporan kerusakan terkirim! Langsung muncul di Dashboard Admin → Tiket.', 'success');
+      renderAll();
+    }
+
+    function markTenantPaid(source) {
+      const room = getCurrentTenantRoom();
+      state.rooms = state.rooms.map((r) => (r.number === room.number ? { ...r, status: 'Menunggu Verifikasi' } : r));
+      const ref = `KWT-2027-01-${padRoom(room.number)}`;
+      if (!state.paymentHistory.some((p) => p.ref === ref)) {
+        state.paymentHistory.unshift({ period: 'Januari 2027', paidDate: '24 Des 2026', amount: room.price, ref });
+      }
+      if (state.activeSheet === 'qris') closeSheet();
+      notify(
+        source === 'upload'
+          ? 'Bukti transfer diunggah. Status tagihan kini Menunggu Verifikasi.'
+          : 'Pembayaran QRIS/VA terkonfirmasi. Menunggu verifikasi admin.',
+        'success'
+      );
+      renderAll();
+    }
+
+    // ------------------------------------------------------------------------
+    // 16. INISIALISASI & EVENT GLOBAL (BACKDROP & ESC KEY)
+    // ------------------------------------------------------------------------
+    window.addEventListener('DOMContentLoaded', () => {
+      const overlay = document.getElementById('sheet-overlay');
+      if (overlay) {
+        overlay.addEventListener('click', (e) => {
+          if (e.target === overlay) closeSheet();
+        });
+      }
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && state.activeSheet) closeSheet();
+      });
+      renderAll(true);
+    });
+  </script>
 </body>
 </html>
